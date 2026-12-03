@@ -35,8 +35,8 @@ RUN mkdir -p /output \
     && cp /build/build.log /output/build.log
 
 # To reproduce the build:
-#   docker build -t impossible-os-shim .
-#   docker run --rm -v $(pwd)/output:/output impossible-os-shim cp -r /output/. /output/
+#   docker build -t astra-os-shim .
+#   docker run --rm -v $(pwd)/output:/output astra-os-shim cp -r /output/. /output/
 #
 # Then verify:
 #   sha256sum output/shimx64.efi

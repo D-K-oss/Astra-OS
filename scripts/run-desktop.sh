@@ -31,21 +31,21 @@ badge_for() {
   esac
 }
 
-# Render the logo (resources/brand/logo.svg) to impossible-os.ico in directory $1, then one badged
-# impossible-os-<verb>.ico per shortcut. Returns 1 when any of them cannot be made.
+# Render the logo (resources/brand/logo.svg) to astra-os.ico in directory $1, then one badged
+# astra-os-<verb>.ico per shortcut. Returns 1 when any of them cannot be made.
 make_icons() {
   local dir="$1" svg="$ROOT/resources/brand/logo.svg" icon="$ROOT/scripts/campaign-icon.py" tmp verb
   command -v rsvg-convert >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && [ -f "$svg" ] || return 1
   tmp="$(mktemp -d)" || return 1
   # One large render, area-averaged down to every frame size; the badge step reads these PNG frames.
   if ! { rsvg-convert -w 512 -h 512 "$svg" -o "$tmp/logo.png" && mkdir -p "$dir" \
-         && python3 "$icon" frames "$tmp/logo.png" "$tmp/logo.png" "$dir/impossible-os.ico"; }; then
+         && python3 "$icon" frames "$tmp/logo.png" "$tmp/logo.png" "$dir/astra-os.ico"; }; then
     rm -rf "$tmp"; return 1
   fi
   rm -rf "$tmp"
   for verb in start watch stop; do
-    python3 "$icon" badge "$dir/impossible-os.ico" "$(badge_for "$verb")" \
-      "$dir/impossible-os-$verb.ico" || return 1
+    python3 "$icon" badge "$dir/astra-os.ico" "$(badge_for "$verb")" \
+      "$dir/astra-os-$verb.ico" || return 1
   done
 }
 
@@ -56,9 +56,9 @@ install_icons() {
   local appdata dir
   appdata="$(powershell.exe -NoProfile -Command '[Environment]::GetFolderPath("LocalApplicationData")' | tr -d '\r')"
   [ -n "$appdata" ] || return 1
-  dir="$(wslpath -u "$appdata\\ImpossibleOS")" || return 1
+  dir="$(wslpath -u "$appdata\\AstraOS")" || return 1
   make_icons "$dir" || return 1
-  printf '%s\n' "$appdata\\ImpossibleOS"
+  printf '%s\n' "$appdata\\AstraOS"
 }
 
 install_shortcuts() {
@@ -67,22 +67,22 @@ install_shortcuts() {
   # The per-user app execution alias, not the versioned package folder a command lookup resolves to:
   # the package folder is replaced by every Windows Terminal update, and the shortcut dies with it.
   # shellcheck disable=SC2016  # PowerShell source: its $ names are PowerShell's, not the shell's
-  wt="$(powershell.exe -NoProfile -Command '$a = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\wt.exe"; if (Test-Path $a) { $a }' | tr -d '\r')"
+  wt="$(powershell.exe -NoProfile -Command '$a = Join-Path $env:LOCALAPPDATA "Microsoft\\WindowsApps\\wt.exe"; if (Test-Path $a) { $a }' | tr -d '\r')"
   desktop="$(powershell.exe -NoProfile -Command '[Environment]::GetFolderPath("Desktop")' | tr -d '\r')"
   [ -n "$wt" ] || { echo "Windows Terminal (wt.exe) not found" >&2; return 1; }
   [ -n "$desktop" ] || { echo "could not find the Windows desktop folder" >&2; return 1; }
   if ! icons="$(install_icons)"; then
     icons=""
-    echo "the Impossible OS icons could not be made (needs rsvg-convert and python3): using the WSL icon" >&2
+    echo "the Astra OS icons could not be made (needs rsvg-convert and python3): using the WSL icon" >&2
   fi
   local verb name tip
   for verb in watch start stop; do
     case "$verb" in
-      watch) name="Impossible OS - Watch run"; tip="Attach to the Impossible OS run (detach: Ctrl-b d)" ;;
-      start) name="Impossible OS - Start run"; tip="Start or resume the Impossible OS run, then attach" ;;
-      stop)  name="Impossible OS - Stop run";  tip="Stop the Impossible OS run (asks first)" ;;
+      watch) name="Astra OS - Watch run"; tip="Attach to the Astra OS run (detach: Ctrl-b d)" ;;
+      start) name="Astra OS - Start run"; tip="Start or resume the Astra OS run, then attach" ;;
+      stop)  name="Astra OS - Stop run";  tip="Stop the Astra OS run (asks first)" ;;
     esac
-    if [ -n "$icons" ]; then icon="$icons\\impossible-os-$verb.ico,0"; else icon='%SystemRoot%\System32\wsl.exe,0'; fi
+    if [ -n "$icons" ]; then icon="$icons\\astra-os-$verb.ico,0"; else icon='%SystemRoot%\\System32\\wsl.exe,0'; fi
     # Values reach PowerShell as environment variables, never spliced into its source.
     # shellcheck disable=SC2016  # PowerShell source: its $env: names are PowerShell's, not the shell's
     SC_PATH="$desktop\\$name.lnk" SC_TARGET="$wt" SC_TIP="$tip" SC_ICON="$icon" \
