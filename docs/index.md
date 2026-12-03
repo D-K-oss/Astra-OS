@@ -1,6 +1,6 @@
-# Impossible OS Documentation
+# Astra-OS Documentation
 
-Welcome to the Impossible OS documentation -- a 64-bit operating system built from scratch for modern x86-64 hardware.
+Welcome to the Astra-OS documentation -- a 64-bit operating system built from scratch for modern x86-64 hardware.
 
 ## 📖 Categories
 
@@ -34,6 +34,6 @@ Welcome to the Impossible OS documentation -- a 64-bit operating system built fr
 | Understand the build system     | [Infrastructure → Development Tooling](infrastructure/development-tooling.md) |
 | Set up CI/CD                    | [Infrastructure → GitHub Setup](infrastructure/github-setup.md)               |
 | Read a hardware spec            | [Specs](../specs/index.md)                                                       |
-| Contribute to the project       | [CONTRIBUTING.md](https://github.com/rizonesoft/impossible-os/blob/main/CONTRIBUTING.md) |
+| Contribute to the project       | [CONTRIBUTING.md](https://github.com/D-K-oss/Astra-OS/blob/main/CONTRIBUTING.md) |
 | Write a docs page               | [Documentation Page Contract](contributing/docs-page-contract.md)              |
-| Find work items                 | [TODO Index](https://github.com/rizonesoft/impossible-os/blob/main/todo/TODO-00-INDEX.md) |
+| Find work items                 | [TODO Index](https://github.com/D-K-oss/Astra-OS/blob/main/todo/TODO-00-INDEX.md) |
