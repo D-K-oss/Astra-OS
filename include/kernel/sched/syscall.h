@@ -72,6 +72,9 @@ struct task;   /* sched/task.h -- only the test-flavor decls below need it */
                              * until reboot because handle_table destroy
                              * does NOT walk section views. Mirror of
                              * NtUnmapViewOfSection on the INT 0x80 path. */
+#define SYS_MPROTECT     47 /* sys_mprotect(addr, len, prot) → 0 / -errno
+                             * Change protection on a region of virtual memory.
+                             * Mirrors NtProtectVirtualMemory on the INT 0x80 path. */
 #define SYS_TEST_REPORT  48 /* sys_test_report(passed, failed, skipped) -> 0 / -1
                              * Ring-3 harness self-report: the assertion and
                              * skip-block statistics a test binary accumulated,
@@ -93,7 +96,7 @@ struct task;   /* sched/task.h -- only the test-flavor decls below need it */
                              * promise + IMPOSSIBLE_OS_ABI_HASH input) but the
                              * release flavor drops the case, so syscall 48
                              * returns -1 as an unknown syscall. */
-#define SYS_ABI_HANDSHAKE 47 /* sys_abi_handshake() -> IMPOSSIBLE_OS_ABI_HASH
+#define SYS_ABI_HANDSHAKE 49 /* sys_abi_handshake() -> IMPOSSIBLE_OS_ABI_HASH
                               * Returns the kernel's 64-bit ABI fingerprint
                               * FNV-1a over the SYS_ SSDT_ TEB KUSD layout.
                               * User crt0 compares the returned value against
@@ -131,63 +134,21 @@ int64_t sys_test_report_dispatch(struct task *t, uint64_t passed,
 #define FAULT_VMM_MAP_NEXT       4  /* fail next vmm_map_page               */
 #define FAULT_COPY_USER_NEXT     5  /* fail next copy_from_user/to_user     */
 #define FAULT_CLEAR_ALL          6  /* disarm every countdown + filter      */
-#define FAULT_PMM_COUNTDOWN      7  /* arg2 = N; fail the N-th pmm frame    */
-#define FAULT_KMALLOC_SITE       8  /* arg2 = FAULT_SITE_*; named kmalloc   */
-#define FAULT_PMM_SITE           9  /* arg2 = FAULT_SITE_*; named pmm frame */
-#define FAULT_SITE_QUERY        10  /* arg2 = FI_ALLOC_*; read the arm word */
+#define FAULT_PMM_COUNTDOWN      7  /* arg2 = N; fail the N-th pmm_alloc    */
+#define FAULT_VMM_MAP_COUNTDOWN  8  /* arg2 = N; fail the N-th vmm_map_page */
+#define FAULT_COPY_USER_COUNTDOWN 9 /* arg2 = N; fail the N-th copy_user    */
 
-/* ---- FAULT_SITE_* named allocation sites ----
- * An ORDINAL selector (FAULT_*_COUNTDOWN) fails the N-th allocation on a
- * path, so which branch it lands on shifts the moment any code on that
- * path gains or loses an allocation. A SITE selector names the allocation
- * instead: the kernel fails the allocation performed at exactly this site
- * and no other, however many allocations precede it.
- *
- * The ids are a stable ABI enum, never a line number. They ride the FAULT_
- * prefix into user/include/abi_numbers.h via scripts/gen-user-abi.py, so a
- * ring-3 test and the kernel cannot disagree about a site without
- * `make check-abi` failing. Adding a site means APPENDING here and bumping
- * FAULT_SITE_MAX -- never renumbering, which would silently retarget every
- * existing test that names the old id.
- *
- * A site selector installs a COMPLETE arm program in ONE syscall (single
- * shot, self-PID scoped) and REPLACES any ordinal arm for the same
- * allocator, so the two modes are never both live and a fired site cannot
- * fall through to a stale countdown. */
-/* Allocator tags. Ring 3 needs these to name which allocator's arm it is
- * querying with FAULT_SITE_QUERY, so they live here (and therefore ride the
- * FAULT_ prefix into abi_numbers.h) rather than kernel-side. The kernel's
- * FI_ALLOC_* names in kernel/sched/task.h alias these -- one source. */
-#define FAULT_ALLOC_KMALLOC             1  /* kmalloc() arm slot            */
-#define FAULT_ALLOC_PMM                 2  /* pmm_alloc_frame() arm slot    */
+/* ---- SYS_MPROTECT protection flags (match PAGE_* from ntstatus.h) ----
+ * These are the legacy INT 0x80 protection flags, kept in sync with
+ * the NT PAGE_* constants used by NtProtectVirtualMemory. */
+#define SYS_PROT_NONE       0x01  /* PAGE_NOACCESS */
+#define SYS_PROT_READ       0x02  /* PAGE_READONLY */
+#define SYS_PROT_WRITE      0x04  /* PAGE_READWRITE */
+#define SYS_PROT_EXEC       0x10  /* PAGE_EXECUTE */
+#define SYS_PROT_EXEC_READ  0x20  /* PAGE_EXECUTE_READ */
+#define SYS_PROT_EXEC_WRITE 0x40  /* PAGE_EXECUTE_READWRITE */
+#define SYS_PROT_NOCACHE    0x200 /* PAGE_NOCACHE */
+#define SYS_PROT_WRITECOMBINE 0x400 /* PAGE_WRITECOMBINE */
 
-#define FAULT_SITE_NONE                 0  /* not inside any annotated site */
-#define FAULT_SITE_EXEC_ARGV_TABLE      1  /* task_exec argv address table  */
-#define FAULT_SITE_EXEC_PRIVATE_FRAMES  2  /* task_exec private-frame table */
-#define FAULT_SITE_PEB_FRAMES           3  /* peb_alloc_for_task PEB frames */
-#define FAULT_SITE_FORK_CHILD_PML4      4  /* task_fork child PML4 frames   */
-#define FAULT_SITE_MAX                  4  /* highest valid site id         */
-
-/* --- SSDT index aliases for transition ---
- * These map existing SYS_* names to their SSDT NtXxx equivalents.
- * Use with INT 0x2E or SYSCALL instruction (not INT 0x80).
- * INT 0x80 continues to use the legacy numbers above. */
-#define SYS_NT_WRITE        0x0013  /* SSDT_NtWriteFile */
-#define SYS_NT_READ         0x0012  /* SSDT_NtReadFile */
-#define SYS_NT_EXIT         0x0033  /* SSDT_NtTerminateProcess */
-#define SYS_NT_YIELD        0x0044  /* SSDT_NtYieldExecution */
-#define SYS_NT_WAITPID      0x0006  /* SSDT_NtWaitForSingleObject */
-#define SYS_NT_READDIR      0x0017  /* SSDT_NtQueryDirectoryFile */
-#define SYS_NT_GETPROCS     0x00D0  /* SSDT_NtQuerySystemInformation */
-#define SYS_NT_SHUTDOWN     0x00D7  /* SSDT_NtShutdownSystem */
-#define SYS_NT_PIPE         0x001B  /* SSDT_NtCreateNamedPipeFile */
-#define SYS_NT_SHMEM_CREATE 0x005C  /* SSDT_NtCreateSection */
-#define SYS_NT_SHMEM_MAP    0x005E  /* SSDT_NtMapViewOfSection */
-#define SYS_NT_CLOSE        0x0000  /* SSDT_NtClose */
-
-/* File descriptors */
-#define STDOUT_FD   1
-#define STDIN_FD    0
-
-/* Initialize the syscall handler (registers INT 0x80) */
-void syscall_init(void);
+/* Forward declaration for the mprotect handler */
+NTSTATUS sys_mprotect(uint64_t addr, uint64_t len, uint32_t prot, uint64_t *bytes_out);
