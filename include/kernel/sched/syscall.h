@@ -57,7 +57,8 @@ struct task;
 #define SYS_PROT_WRITECOMBINE 0x400
 #ifdef KERNEL_TESTS
 int64_t sys_fault_inject_dispatch(uint32_t kind, uint32_t countdown);
-int64_t sys_test_report_dispatch(struct task *t, uint64_t passed, uint64_t failed, uint64_t skipped);
+int64_t sys_test_report_dispatch(struct task *t, uint64_t passed,
+                                 uint64_t failed, uint64_t skipped);
 #endif
 #define FAULT_KMALLOC_NEXT 1
 #define FAULT_KMALLOC_COUNTDOWN 2
@@ -95,13 +96,15 @@ int64_t sys_pipe(uint64_t fds);
 int64_t sys_signal(uint64_t sig, uint64_t handler);
 int64_t sys_shmem_create(uint64_t name, uint64_t size);
 int64_t sys_shmem_map(uint64_t id);
-int64_t sys_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, uint64_t fd, uint64_t off);
+int64_t sys_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags,
+                 uint64_t fd, uint64_t off);
 int64_t sys_munmap(uint64_t addr, uint64_t len);
 int64_t sys_openfile(uint64_t path, uint64_t access);
 int64_t sys_closehandle(uint64_t handle);
 int64_t sys_readhandle(uint64_t handle, uint64_t buf, uint64_t size);
 int64_t sys_opendirobj(uint64_t name, uint64_t access, uint64_t handle_ptr);
-int64_t sys_querydirobj(uint64_t handle, uint64_t buf, uint64_t count, uint64_t ctx_ptr, uint64_t ret_ptr);
+int64_t sys_querydirobj(uint64_t handle, uint64_t buf, uint64_t count,
+                        uint64_t ctx_ptr, uint64_t ret_ptr);
 int64_t sys_writehandle(uint64_t handle, uint64_t buf, uint64_t size);
 int64_t sys_unmapview(uint64_t addr);
 int64_t sys_mprotect(uint64_t addr, uint64_t len, uint64_t prot);
