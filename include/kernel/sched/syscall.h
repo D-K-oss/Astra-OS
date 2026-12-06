@@ -4,6 +4,7 @@
 #pragma once
 #include "kernel/types.h"
 struct task;
+struct trap_frame;
 #define SYS_WRITE 1
 #define SYS_READ 2
 #define SYS_EXIT 3
@@ -69,6 +70,17 @@ int64_t sys_test_report_dispatch(struct task *t, uint64_t passed,
 #define FAULT_VMM_UNMAP_COUNTDOWN 7
 #define FAULT_PAGE_FAULT_NEXT 8
 #define FAULT_PAGE_FAULT_COUNTDOWN 9
+#define FAULT_KMALLOC_SITE 8
+#define FAULT_PMM_SITE 9
+#define FAULT_SITE_QUERY 10
+#define FAULT_ALLOC_KMALLOC 1
+#define FAULT_ALLOC_PMM 2
+#define FAULT_SITE_NONE 0
+#define FAULT_SITE_EXEC_ARGV_TABLE 1
+#define FAULT_SITE_EXEC_PRIVATE_FRAMES 2
+#define FAULT_SITE_PEB_FRAMES 3
+#define FAULT_SITE_FORK_CHILD_PML4 4
+#define FAULT_SITE_MAX 4
 int64_t syscall_dispatch(struct trap_frame *frame);
 int64_t sys_write(uint64_t fd, uint64_t buf, uint64_t len);
 int64_t sys_read(uint64_t fd, uint64_t buf, uint64_t len);

@@ -104,15 +104,26 @@
 #define SYS_FAULT_INJECT         44
 #define SYS_WRITEHANDLE          45
 #define SYS_UNMAPVIEW            46
+#define SYS_MPROTECT             47
 #define SYS_TEST_REPORT          48
-#define SYS_ABI_HANDSHAKE        47
+#define SYS_ABI_HANDSHAKE        49
+#define SYS_PROT_NONE            0x01
+#define SYS_PROT_READ            0x02
+#define SYS_PROT_WRITE           0x04
+#define SYS_PROT_EXEC            0x10
+#define SYS_PROT_EXEC_READ       0x20
+#define SYS_PROT_EXEC_READWRITE  0x40
+#define SYS_PROT_NOCACHE         0x200
+#define SYS_PROT_WRITECOMBINE    0x400
 #define FAULT_KMALLOC_NEXT       1
 #define FAULT_KMALLOC_COUNTDOWN  2
 #define FAULT_PMM_NEXT           3
 #define FAULT_VMM_MAP_NEXT       4
-#define FAULT_COPY_USER_NEXT     5
-#define FAULT_CLEAR_ALL          6
-#define FAULT_PMM_COUNTDOWN      7
+#define FAULT_VMM_MAP_COUNTDOWN  5
+#define FAULT_VMM_UNMAP_NEXT     6
+#define FAULT_VMM_UNMAP_COUNTDOWN 7
+#define FAULT_PAGE_FAULT_NEXT    8
+#define FAULT_PAGE_FAULT_COUNTDOWN 9
 #define FAULT_KMALLOC_SITE       8
 #define FAULT_PMM_SITE           9
 #define FAULT_SITE_QUERY         10
@@ -206,11 +217,23 @@
 #define STATUS_NOT_IMPLEMENTED           0xC0000002
 #define STATUS_INVALID_HANDLE            0xC0000008
 #define STATUS_ACCESS_DENIED             0xC0000022
+#define STATUS_INSUFFICIENT_RESOURCES    0xC000009A
+#define STATUS_NO_MEMORY                 0xC0000017
+#define STATUS_INVALID_PARAMETER         0xC000000D
+#define STATUS_BUFFER_TOO_SMALL          0xC0000023
+#define STATUS_INFO_LENGTH_MISMATCH      0xC0000004
+#define STATUS_NOT_FOUND                 0xC0000225
+#define STATUS_OBJECT_NAME_NOT_FOUND     0xC0000034
+#define STATUS_OBJECT_NAME_COLLISION     0xC0000035
+#define STATUS_OBJECT_PATH_NOT_FOUND     0xC000003A
+#define STATUS_DISK_FULL                 0xC000007F
+#define STATUS_FILE_CLOSED               0xC0000018
+#define STATUS_END_OF_FILE               0xC0000011
+#define STATUS_PENDING                   0x00000103
+#define STATUS_MORE_ENTRIES              0x00000105
+#define STATUS_NO_MORE_ENTRIES           0x8000001A
+#define STATUS_BUFFER_OVERFLOW           0x80000005
+#define STATUS_INVALID_HANDLE            0xC0000008
+#define STATUS_UNSUCCESSFUL              0xC0000001
 
-/* ---- Kernel exit statuses (TASK_EXIT_*) -- resolved, signed --------------------------------------------------------- */
-#define TASK_EXIT_EXEC_IMAGE_DESTROYED   (-1001)
-
-/* ---- crt0 handshake failure exit status --------------------------------------------------- */
-#define EX_ABI_MISMATCH          0x42
-
-#endif /* ABI_CONTRACT_WANT_NUMBERS */
+#endif /* IMPOSSIBLE_OS_ABI_NUMBERS_H */
