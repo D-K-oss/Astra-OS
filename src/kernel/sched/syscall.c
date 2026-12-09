@@ -229,44 +229,4 @@ static NTSTATUS sys_readfile(uint64_t name_ptr, uint64_t buf_ptr,
      * ring-3 `buf` straight to vfs_read for the filesystem to write through in
      * kernel mode. Adding accounting here would both instrument a path being
      * deleted and imply this syscall is a supported, reviewed I/O route. The
-     * missing accounting
- */
-
-/* SYS_MPROTECT: change protection on a memory region. */
-static NTSTATUS sys_mprotect(uint64_t addr, uint64_t len, uint64_t prot)
-{
-    uint64_t size, pages, i;
-    uint64_t vmm_flags;
-    NTSTATUS rc;
-
-    if (addr == 0 || len == 0)
-        return STATUS_INVALID_PARAMETER;
-
-    rc = nt_vm_check_range(addr, len, &size, &pages);
-    if (!NT_SUCCESS(rc))
-        return rc;
-
-    vmm_flags = 0;
-    if (prot & SYS_PROT_READ)
-        vmm_flags |= VMM_FLAG_PRESENT | VMM_FLAG_USER;
-    if (prot & SYS_PROT_WRITE)
-        vmm_flags |= VMM_FLAG_WRITABLE;
-    if (!(prot & SYS_PROT_EXEC))
-        vmm_flags |= VMM_FLAG_NX;
-    if (prot & SYS_PROT_NOCACHE)
-        vmm_flags |= VMM_FLAG_NOCACHE;
-    if (prot & SYS_PROT_WRITECOMBINE)
-        vmm_flags |= VMM_FLAG_WRITETHROUGH;
-
-    for (i = 0; i < pages; i++) {
-        uintptr_t page_addr = addr + i * VMM_PAGE_SIZE;
-        uintptr_t phys = vmm_get_physical(page_addr);
-        if (phys != 0) {
-            if (vmm_flags == 0)
-                vmm_unmap_page(page_addr, 0);
-            else
-                vmm_map_page(page_addr, phys, vmm_flags);
-        }
-    }
-    return STATUS_SUCCESS;
-}
+     * missing ac
