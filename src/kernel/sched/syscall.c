@@ -203,7 +203,6 @@ static NTSTATUS sys_readfile(uint64_t name_ptr, uint64_t buf_ptr,
     struct task *t = task_current();
     struct vfs_node *file;
     char resolved[VFS_MAX_PATH];
-    int opened = 0;
 
     if (!root || !name || !buf || buf_size == 0)
         return STATUS_INVALID_PARAMETER;
@@ -220,7 +219,6 @@ static NTSTATUS sys_readfile(uint64_t name_ptr, uint64_t buf_ptr,
             unveil_check(t, resolved, UNVEIL_R) != STATUS_SUCCESS)
             return STATUS_ACCESS_DENIED;
         file = vfs_open(resolved, VFS_O_READ);
-        opened = 1;
     } else {
         file = vfs_finddir(root, name);
     }
