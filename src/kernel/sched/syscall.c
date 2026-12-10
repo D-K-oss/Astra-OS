@@ -28,6 +28,11 @@
 #include "kernel/drivers/keyboard.h"
 #include "kernel/drivers/serial.h"
 
+/* File descriptor constants (must match user/include/syscall.h) */
+#define STDIN_FD  0
+#define STDOUT_FD 1
+#define STDERR_FD 2
+
 #include "kernel/exec.h"       /* EXEC_KMALLOC_STAGE_MAX -- heap staging cap */
 #include "kernel/fs/vfs.h"
 #include "kernel/mm/heap.h"
