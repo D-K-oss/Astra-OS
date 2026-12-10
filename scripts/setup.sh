@@ -367,6 +367,7 @@ print_versions() {
 # substring) so a future rename cannot silently flip a tool's enforcement tier.
 OPTIONAL_VERSION_TOOLS=(
     "bear"
+    "mkfs.fat"
 )
 
 is_optional_version_tool() {
