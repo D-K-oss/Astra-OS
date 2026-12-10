@@ -170,7 +170,7 @@ void boot_phase1(void)
     boot_stage_report(BOOT_STAGE_IDT, "IDT ready");
 
     /* Register INT 0x80 (Linux-style) syscall handler */
-    idt_register_handler(VECTOR_LINUX_SYSCALL, (interrupt_handler_t)syscall_dispatch);
+    idt_register_handler(VECTOR_LINUX_SYSCALL, (interrupt_handler_t)syscall_handler);
 
     /* Register CPU fault -> Windows exception handlers NOW, after idt_init() has
      * loaded the kernel IDT and (re)zeroed handlers[]. A registration done in
