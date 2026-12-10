@@ -203,6 +203,7 @@ static NTSTATUS sys_readfile(uint64_t name_ptr, uint64_t buf_ptr,
     struct task *t = task_current();
     struct vfs_node *file;
     char resolved[VFS_MAX_PATH];
+    int64_t bytes_read;
 
     if (!root || !name || !buf || buf_size == 0)
         return STATUS_INVALID_PARAMETER;
@@ -223,7 +224,20 @@ static NTSTATUS sys_readfile(uint64_t name_ptr, uint64_t buf_ptr,
         file = vfs_finddir(root, name);
     }
     if (!file)
-        return STATUS_OBJECT_NAME_NOT_FOUND;    /* NOT instrumented with the task_acct_note_read_io seam, deliberately.
+        return STATUS_OBJECT_NAME_NOT_FOUND;
+
+    /* Read file content into the provided buffer. vfs_read returns the number
+     * of bytes read (may be < buf_size at EOF) or a negative error code. */
+    bytes_read = vfs_read(file, 0, (uint32_t)buf_size, buf);
+    if (bytes_read < 0) {
+        *bytes_out = 0;
+        return STATUS_UNSUCCESSFUL;
+    }
+
+    *bytes_out = (uint64_t)bytes_read;
+    vfs_close(file);
+
+    /* NOT instrumented with the task_acct_note_read_io seam, deliberately.
      * This primitive is slated for RETIREMENT in favour of NtReadFile (which
      * already routes through the canonical seam), and it hands the caller's
      * ring-3 `buf` straight to vfs_read for the filesystem to write through in
