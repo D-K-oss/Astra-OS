@@ -622,72 +622,6 @@ static void *kmalloc_locked(size_t req, uint32_t tag)
 }
 
 #ifdef KERNEL_TESTS
-/* Aggregate count across all CPUs of kmalloc calls that were forced to
- * return NULL by the fault-injection hook. Updated with __atomic ops so
- * tests on either CPU read a coherent value. */
-static uint64_t s_kmalloc_fault_injections;
-
-void kmalloc_fail_countdown_set(uint32_t n)
-{
-    /* smp_this_cpu() returns this CPU's per-CPU block; the counter is
-     * per-CPU by construction so concurrent tests on different CPUs
-     * never step on each other. */
-    smp_this_cpu()->kmalloc_fail_countdown = n;
-}
-
-void kmalloc_fail_countdown_clear(void)
-{
-    smp_this_cpu()->kmalloc_fail_countdown = 0;
-}
-
-void kmalloc_fail_next(void)
-{
-    smp_this_cpu()->kmalloc_fail_countdown = 1;
-}
-
-uint64_t kmalloc_fail_injections_triggered(void)
-{
-    return __atomic_load_n(&s_kmalloc_fault_injections, __ATOMIC_RELAXED);
-}
-
-/* task-filter: when non-zero, countdown only decrements for the
- * task whose pid matches. Resets fired_counter so a new filter starts
- * with a clean cap budget. */
-void kmalloc_fail_task_filter_set(uint32_t task_pid)
-{
-    struct per_cpu_data *pc = smp_this_cpu();
-    pc->kmalloc_fail_task_pid    = task_pid;
-    pc->kmalloc_fail_fired_counter = 0;
-}
-
-void kmalloc_fail_task_filter_clear(void)
-{
-    smp_this_cpu()->kmalloc_fail_task_pid = 0;
-}
-
-/* max-injections cap: once fired_counter reaches this value, the
- * hook stops firing even when the countdown is armed. 0 disables the
- * cap (classic single-shot countdown). _set also zeros the fired
- * counter so the cap is relative to the arm-point. */
-void kmalloc_fail_max_injections_set(uint32_t max)
-{
-    struct per_cpu_data *pc = smp_this_cpu();
-    pc->kmalloc_fail_max_injections = max;
-    pc->kmalloc_fail_fired_counter  = 0;
-}
-
-void kmalloc_fail_max_injections_clear(void)
-{
-    struct per_cpu_data *pc = smp_this_cpu();
-    pc->kmalloc_fail_max_injections = 0;
-    pc->kmalloc_fail_fired_counter  = 0;
-}
-
-uint32_t kmalloc_fail_fired_counter(void)
-{
-    return smp_this_cpu()->kmalloc_fail_fired_counter;
-}
-
 /* Shared fault-injection decision for every allocator entry point. Returns
  * non-zero when this call should be forced to fail. Kept in ONE place so
  * kmalloc() and kmalloc_zeroed() cannot drift apart -- a caller of the
@@ -779,7 +713,7 @@ void *kmalloc(size_t size)
     spin_unlock_irqrestore(&s_heap_lock, irq_flags);
 #if HEAP_INIT_ON_ALLOC
     /* Zero the now-privately-owned region OUTSIDE the lock so the
-     * IRQ-disabled lock is not held across an O(req) loop. */
+     * IRQ-disabled critical section is not held across an O(size) loop. */
     if (result)
         heap_fast_zero(result, size);
 #endif
@@ -1057,22 +991,20 @@ void *krealloc(void *ptr, size_t new_size)
         if (combined >= need) {
             size_t old_req = block->req_size;
             heap_bm_clear(block->next);   /* absorbed block header disappears */
+            used_bytes -= block->size;
             block->size = combined;
             block->next = block->next->next;
             block_split(block, need);
-            /* used_bytes accounting: old block size was already counted.
-             * block->size is now `need` after split. The new free block
-             * (if any) carries the remainder and is NOT counted in used_bytes. */
-            used_bytes += (block->size - (block->size - need)); // no-op, keep correct
-            /* Actually: block->size was set to combined, then block_split sets it to need.
-             * The old block size was already counted in used_bytes.
-             * Net change: we absorbed a free block (not counted) + its header.
-             * So used_bytes should increase by HEADER_SIZE + next_free_block_size.
-             * Since old block size was already in used_bytes, we just add the delta. */
-            used_bytes += HEADER_SIZE + block->next->size; // WRONG: block->next already changed by block_split
-            /* Fix: track the absorbed free block size BEFORE split */
-            /* This is the fix - track absorbed size before split */
+            used_bytes += block->size;
+            block->req_size = new_size;
+            *heap_redzone_back(block) = HEAP_REDZONE_BACK;
             spin_unlock_irqrestore(&s_heap_lock, irq_flags);
+#if HEAP_INIT_ON_ALLOC
+            /* Zero from the old request end through the new size: the merged
+             * region held freed-block bytes that must not leak to the caller. */
+            if (new_size > old_req)
+                heap_fast_zero((uint8_t *)ptr + old_req, new_size - old_req);
+#endif
             return ptr;
         }
     }
