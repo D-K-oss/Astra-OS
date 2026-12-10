@@ -206,20 +206,12 @@ jobs:
           SIZE=$(stat -c%s build/system-disk.vdi)
           echo "✅ system-disk.vdi: $(( SIZE / 1024 / 1024 )) MiB"
 
-      # ── Build release disk image (for ISO) ──────────────────────────────
-      # scripts/release/build-image.sh creates the reproducible release image
-      # at build/release/disk.img which is the input for build-iso.sh
-      - name: Build release disk image
-        run: |
-          bash scripts/release/build-image.sh --out build/release/disk.img --format iso
-          SIZE=$(stat -c%s build/release/disk.img)
-          echo "✅ release disk.img: $(( SIZE / 1024 / 1024 )) MiB"
-
       # ── Build ISO (Hybrid UEFI El Torito) ───────────────────────────────
-      # scripts/release/build-iso.sh produces the bootable ISO from the release disk image
+      # Use the already-verified system-disk.img (has correct ESP at LBA 2048)
+      # instead of creating a redundant disk image via build-image.sh.
       - name: Build ISO
         run: |
-          bash scripts/release/build-iso.sh --in build/release/disk.img --out build/release/disk.iso
+          bash scripts/release/build-iso.sh --in build/system-disk.img --out build/release/disk.iso
           SIZE=$(stat -c%s build/release/disk.iso)
           SHA=$(sha256sum build/release/disk.iso | awk '{print $1}')
           echo "✅ disk.iso: $(( SIZE / 1024 / 1024 )) MiB  sha256=$SHA"
