@@ -1,0 +1,214 @@
+/* ============================================================================
+ * vmm.h -- Virtual Memory Manager (x86-64 4-level paging)
+ *
+ * Manages the kernel's PML4 page tables. Provides fine-grained 4 KiB
+ * page mapping on top of the boot-time 2 MiB identity mapping.
+ * ============================================================================ */
+
+#pragma once
+
+#include "kernel/types.h"
+#include "kernel/mm/memmap.h"   /* mm_phys_to_hhdm: HHDM walk-pointer translation */
+#include "kernel/except.h"      /* #PF triage builds EXCEPTION_RECORD/CONTEXT from the fault frame */
+
+struct interrupt_frame;         /* fwd decl -- #PF triage builder takes the live frame */
+
+/* Page flags (bits in page table entries) */
+#define VMM_FLAG_PRESENT    (1ULL << 0)
+#define VMM_FLAG_WRITABLE   (1ULL << 1)
+#define VMM_FLAG_USER       (1ULL << 2)
+#define VMM_FLAG_WRITETHROUGH (1ULL << 3)
+#define VMM_FLAG_NOCACHE    (1ULL << 4)
+#define VMM_FLAG_ACCESSED   (1ULL << 5)
+#define VMM_FLAG_DIRTY      (1ULL << 6)
+#define VMM_FLAG_HUGE       (1ULL << 7)   /* 2 MiB page (PD level) */
+#define VMM_FLAG_GLOBAL     (1ULL << 8)
+/* OS-available bit 9 (AVL). Tags PD entries whose PT frame was allocated
+ * by vmm_create_user_pml4 / vmm_set_user_page / vmm_map_user_page on
+ * BEHALF of a per-process PML4. vmm_destroy_user_pml4 only frees PT
+ * frames whose PD entry carries this flag, so PD entries cloned as-is
+ * from kernel_pml4 (which may reference kernel-allocated PTs -- e.g.
+ * heap guard pages) are NOT freed from under the kernel. */
+#define VMM_FLAG_PT_OWNED   (1ULL << 9)
+/* OS-available bit 10 (AVL). Tags PTEs whose physical frame was allocated
+ * as a PER-PROCESS private page (not the kernel identity map). Set by
+ * vmm_remap_user_page on fork+exec isolation. vmm_destroy_user_pml4 walks
+ * every owned PT and frees any PTE carrying this flag, so private user
+ * pages don't leak when the process exits. Kernel identity-mapped pages
+ * (PAGE_OWNED=0) are left alone. */
+#define VMM_FLAG_PAGE_OWNED (1ULL << 10)
+#define VMM_FLAG_NX         (1ULL << 63)  /* No-Execute */
+
+/* Protection Key (PKU): 4-bit key in PTE bits 62:59.
+ * Key 0 = default (full access). Keys 1-15 are controlled by PKRU.
+ * Only effective when CR4.PKE=1 and access is from ring 3. */
+#define VMM_PKU_KEY(k)      ((uint64_t)((k) & 0xF) << 59)
+#define VMM_PKU_KEY_GET(pte) (((pte) >> 59) & 0xF)
+
+/* Common flag combinations */
+#define VMM_KERNEL_RW  (VMM_FLAG_PRESENT | VMM_FLAG_WRITABLE)
+#define VMM_KERNEL_RO  (VMM_FLAG_PRESENT)
+#define VMM_USER_RW    (VMM_FLAG_PRESENT | VMM_FLAG_WRITABLE | VMM_FLAG_USER)
+#define VMM_USER_RO    (VMM_FLAG_PRESENT | VMM_FLAG_USER)
+
+/* Page size */
+#define VMM_PAGE_SIZE  4096
+
+/* A page-table entry: a 64-bit physical frame address ORed with flag bits. */
+typedef uint64_t pte_t;
+
+/* Mask for extracting the physical frame address from a PTE (bits 12-51).
+ * Shared between vmm.c and swap.c so both walkers strip exactly the same bits
+ * -- a walker that leaves high bits (e.g. NX bit 63) set would hand pt_walk a
+ * phys >= 64 TiB and trip its hard-error. */
+#define PTE_ADDR_MASK  0x000FFFFFFFFFF000ULL
+
+/* Convert a physical page-table frame address to the HHDM virtual pointer the
+ * kernel WALKS through. This is the single sanctioned page-table dereference
+ * primitive (section 9 walker conversion): every walker derives its next-level
+ * pointer through pt_walk() rather than casting a physical address straight to
+ * a pointer, so the walks keep working once section 5 retires the bring-up
+ * identity map. HARD-ERRORS on a translation failure (mm_phys_to_hhdm() returns
+ * NULL for phys 0 or phys >= 64 TiB): while the identity map is still live a
+ * NULL deref silently reads/writes physical page 0 instead of faulting, so a
+ * NULL here is a corrupt PTE / walk-vs-load mix-up, routed to KeBugCheckEx.
+ * Deliberately NON-inline (one body, not one per ~30 call sites): the inlined
+ * form pushed the kernel image past the pre-section-7 user-base ceiling.
+ * NOTE: tests must NOT call this (KeBugCheckEx is forbidden in test code); a
+ * test that needs a walk pointer uses mm_phys_to_hhdm() + TEST_ASSERT instead. */
+pte_t *pt_walk(uintptr_t phys);
+
+/* Initialize the VMM (takes over the boot page tables, registers page fault handler).
+ * Returns BOOT_OK on success, BOOT_FATAL on failure. */
+#include "kernel/boot_init.h"
+boot_result_t vmm_init(void);
+
+/* (Re)install the #PF handler (ISR 14) into the live IDT handlers[] table.
+ * MUST be called in boot phase 1 AFTER idt_init(), which zeroes handlers[]:
+ * the phase-0 vmm_init() registration is erased by that clear, so without the
+ * phase-1 call handlers[14] is NULL and every live #PF hits the generic
+ * unhandled-vector panic instead of the triage handler. */
+void vmm_register_page_fault_handler(void);
+
+#ifdef KERNEL_TESTS
+/* ---- Test-only VMM mapping fault injection (kernel-test-harness
+ * roadmap; see include/kernel/mm/heap.h for the canonical API shape).
+ *
+ * Mirrors the kmalloc + pmm fault-inject API shape. Arms a per-CPU
+ * countdown that forces the next (or Nth) `vmm_map_page()` call to
+ * return -1 WITHOUT touching page tables. Tests use this to exercise
+ * partial-map rollback: mid-operation failure must unwind any pages
+ * that were already mapped before the failed call.
+ *
+ * Same gates as the other hooks: PASSIVE_LEVEL only, optional task-pid
+ * filter, optional max-injections cap. Released builds compile out. */
+void     vmm_map_fail_countdown_set(uint32_t n);
+void     vmm_map_fail_countdown_clear(void);
+void     vmm_map_fail_next(void);
+uint64_t vmm_map_fail_injections_triggered(void);
+void     vmm_map_fail_task_filter_set(uint32_t task_pid);
+void     vmm_map_fail_task_filter_clear(void);
+void     vmm_map_fail_max_injections_set(uint32_t max);
+void     vmm_map_fail_max_injections_clear(void);
+uint32_t vmm_map_fail_fired_counter(void);
+#endif /* KERNEL_TESTS */
+
+/* Map a single 4 KiB page: virtual address -> physical address with flags */
+int vmm_map_page(uintptr_t virt, uintptr_t phys, uint64_t flags);
+
+/* Unmap a single 4 KiB page. If free_frame is non-zero, returns the frame to PMM */
+void vmm_unmap_page(uintptr_t virt, int free_frame);
+
+/* Get the physical address mapped to a virtual address. Returns 0 if not mapped */
+uintptr_t vmm_get_physical(uintptr_t virt);
+
+/* Flush a single TLB entry */
+void vmm_flush_tlb(uintptr_t virt);
+
+/* Flush the entire TLB by reloading CR3 */
+void vmm_flush_tlb_all(void);
+
+/* Create a per-process PML4 cloned from the kernel.  The user ELF region
+ * (0x800000-0x9FFFFF) is split from a 2 MiB huge page into 4 KiB pages
+ * so individual pages can have the User bit set.  Returns physical address
+ * of the new PML4, or 0 on failure. */
+uintptr_t vmm_create_user_pml4(void);
+
+/* Set User bit on a specific 4 KiB page in a per-process PML4.
+ * Auto-splits 2 MiB huge pages on demand and propagates User bit
+ * at all 4 levels (PML4, PDPT, PD, PT).  Works for ANY address. */
+void vmm_set_user_page(uintptr_t pml4_phys, uintptr_t virt);
+
+/* Map a PMM-allocated physical frame at an arbitrary user VA in a per-process
+ * PML4.  Creates intermediate tables as needed with User+Writable flags.
+ * Zero-fills the frame before mapping to prevent kernel data leaking.
+ * Auto-splits 2 MiB huge pages at the PD level.
+ * Returns 0 on success, -1 on allocation failure. */
+int vmm_map_user_page(uintptr_t cr3, uintptr_t virt, uintptr_t phys);
+
+/* Map an EXISTING physical frame at a user VA in a per-process PML4.
+ * Same as vmm_map_user_page but does NOT zero-fill the frame -- used for
+ * MapViewOfSection / sys_shmem_map where the backing frame may already
+ * contain shared-memory data from another process or a named section.
+ * Creates intermediate tables as needed with User+Writable flags; auto-
+ * splits huge pages.  Returns 0 on success, -1 on allocation failure. */
+int vmm_share_user_page(uintptr_t cr3, uintptr_t virt, uintptr_t phys);
+
+/* Unmap a user page from a per-process PML4.  Clears the PTE, frees the
+ * physical frame via pmm_free_frame().  Does NOT free intermediate tables. */
+void vmm_unmap_user_page(uintptr_t cr3, uintptr_t virt);
+
+/* Clear a user PTE WITHOUT freeing the backing physical frame.  Used by
+ * sys_unmapview / ObUnmapViewOfSection to tear down a section view
+ * that vmm_share_user_page installed -- the phys frame is owned by the
+ * SECTION_OBJECT and must stay alive for other mappers; only this
+ * task's PTE goes away. Flushes the TLB for `virt`. */
+void vmm_unshare_user_page(uintptr_t cr3, uintptr_t virt);
+
+/* Replace an existing user PTE with a fresh physical frame, tagging it
+ * as private (PAGE_OWNED). Used by task_exec to isolate a forked child's
+ * image range from the shared identity-mapped physical frames so the
+ * child's ELF loader writes don't corrupt the parent's code. Caller must
+ * have already ensured the PT exists (e.g. via vmm_create_user_pml4 for
+ * the default USER_ELF range). Idempotent-per-call: overwrites whatever
+ * was there. Returns 0 on success, -1 on allocation failure. */
+int vmm_remap_user_page(uintptr_t cr3, uintptr_t virt);
+
+/* Destroy a per-process PML4 created by vmm_create_user_pml4.
+ * Walks the user PML4 and frees only PT frames tagged with VMM_FLAG_PT_OWNED
+ * (i.e. those allocated on behalf of this process). Kernel-shared PT frames
+ * (cloned from kernel_pml4 without PT_OWNED) are left intact.
+ * Also frees any PTEs tagged with VMM_FLAG_PAGE_OWNED (per-process private
+ * pages allocated via vmm_remap_user_page). */
+void vmm_destroy_user_pml4(uintptr_t pml4_phys);
+
+/* Get the kernel PML4 physical address (for CR3 load on context switch). */
+uintptr_t vmm_get_kernel_cr3(void);
+
+/* Get the kernel PML4 HHDM walk pointer (for page table walks). */
+pte_t *vmm_get_kernel_pml4(void);
+
+/* Protection flags (match mmap.h PROT_* for sys_mprotect / NtProtectVirtualMemory) */
+#define PROT_NONE   0x00
+#define PROT_READ   0x01
+#define PROT_WRITE  0x02
+#define PROT_EXEC   0x04
+
+/* Change protection on a range of pages in a given page table (CR3).
+ * addr: base virtual address (page-aligned)
+ * len:  length in bytes (rounded up to page size)
+ * prot: new protection (PROT_READ | PROT_WRITE | PROT_EXEC | PROT_NONE)
+ * cr3:  target page table physical address (0 = kernel)
+ * Returns 0 on success, -1 on error (invalid address, not mapped, etc.) */
+int vmm_protect(uintptr_t cr3, uintptr_t addr, uint64_t len, uint32_t prot);
+
+/* Change protection on a range of pages in the KERNEL page table.
+ * Convenience wrapper: vmm_protect(0, addr, len, prot) */
+int vmm_protect_kernel(uintptr_t addr, uint64_t len, uint32_t prot);
+
+/* Get current protection of a page.
+ * Returns PROT_* combination, or PROT_NONE if not mapped. */
+uint32_t vmm_get_protection(uintptr_t cr3, uintptr_t addr);
+
+/* Get current protection of a page in the kernel page table. */
+uint32_t vmm_get_protection_kernel(uintptr_t addr);
