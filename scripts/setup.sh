@@ -73,7 +73,7 @@ OVMF_VARS_CANDIDATES=(
 # version_probe is a small awk/sed pipeline that extracts a dotted version
 # from the tool's output. Keeping these inline so docs and script stay aligned.
 # Minimums are set to what Ubuntu 26.04 (CI container base) provides.
-# Probes are hardened: try multiple version flags, accept 2 or 3 part versions.
+# Probes are hardened: run all version flags, search all output.
 VERSION_SPECS=(
     "clang-19:clang-19:19.0.0:clang-19 --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
     "ld.lld-19:ld.lld-19:19.0.0:ld.lld-19 --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
@@ -87,9 +87,9 @@ VERSION_SPECS=(
     "python3:python3:3.8:python3 --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
     "qemu-system-x86_64:qemu-system-x86_64:7.0:qemu-system-x86_64 --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+' | head -1"
     "qemu-img:qemu-img:7.0:qemu-img --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+' | head -1"
-    "mcopy:mtools mcopy:4.0:{ mcopy -V 2>&1 || mcopy --version 2>&1; } | head -1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
-    "mmd:mtools mmd:4.0:{ mmd -V 2>&1 || mmd --version 2>&1; } | head -1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
-    "mkfs.fat:dosfstools mkfs.fat:4.0:{ mkfs.fat -V 2>&1 || mkfs.fat --version 2>&1 || mkfs.fat -h 2>&1; } | head -10 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
+    "mcopy:mtools mcopy:4.0:{ mcopy -V 2>&1; mcopy --version 2>&1; } | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
+    "mmd:mtools mmd:4.0:{ mmd -V 2>&1; mmd --version 2>&1; } | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
+    "mkfs.fat:dosfstools mkfs.fat:4.0:{ mkfs.fat -V 2>&1; mkfs.fat --version 2>&1; mkfs.fat -h 2>&1; } | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
     "bear:bear (optional):3.0:bear --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
 )
 
