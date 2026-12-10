@@ -660,10 +660,10 @@ struct vfs_dirent *vfs_readdir(struct vfs_node *dir_node, uint32_t index)
 struct vfs_node *vfs_finddir(struct vfs_node *dir_node, const char *name)
 {
     if (!dir_node || !(dir_node->type & VFS_DIRECTORY))
-        return (struct vfs_node *)0;
+        return (struct vfs_dirent *)0;
 
     if (!dir_node->ops || !dir_node->ops->finddir)
-        return (struct vfs_node *)0;
+        return (struct vfs_dirent *)0;
 
     return dir_node->ops->finddir(dir_node, name);
 }
@@ -780,8 +780,9 @@ int vfs_rename_ex(const char *old_path, const char *new_path, uint32_t flags)
     struct vfs_node *old_parent, *new_parent;
     const char *old_name, *new_name;
     const char *p;
-    char parent_path[VFS_MAX_PATH];
-    uint32_t len;
+    char old_parent_path[VFS_MAX_PATH];
+    char new_parent_path[VFS_MAX_PATH];
+    uint32_t old_len, new_len;
 
     /* Both paths must be on the same drive */
     old_idx = parse_drive(old_path, &old_rest);
@@ -799,11 +800,11 @@ int vfs_rename_ex(const char *old_path, const char *new_path, uint32_t flags)
             old_name = p + 1;
         p++;
     }
-    len = (uint32_t)(old_name - old_rest);
-    if (len > 0) {
-        str_copy(parent_path, old_rest, len < VFS_MAX_PATH ? len + 1 : VFS_MAX_PATH);
-        parent_path[len > 0 ? len - 1 : 0] = '\0';
-        old_parent = walk_path(mounts[old_idx].root, parent_path);
+    old_len = (uint32_t)(old_name - old_rest);
+    if (old_len > 0) {
+        str_copy(old_parent_path, old_rest, old_len < VFS_MAX_PATH ? old_len + 1 : VFS_MAX_PATH);
+        old_parent_path[old_len > 0 ? old_len - 1 : 0] = '\0';
+        old_parent = walk_path(mounts[old_idx].root, old_parent_path);
     } else {
         old_parent = mounts[old_idx].root;
     }
@@ -816,11 +817,11 @@ int vfs_rename_ex(const char *old_path, const char *new_path, uint32_t flags)
             new_name = p + 1;
         p++;
     }
-    len = (uint32_t)(new_name - new_rest);
-    if (len > 0) {
-        str_copy(parent_path, new_rest, len < VFS_MAX_PATH ? len + 1 : VFS_MAX_PATH);
-        parent_path[len > 0 ? len - 1 : 0] = '\0';
-        new_parent = walk_path(mounts[new_idx].root, parent_path);
+    new_len = (uint32_t)(new_name - new_rest);
+    if (new_len > 0) {
+        str_copy(new_parent_path, new_rest, new_len < VFS_MAX_PATH ? new_len + 1 : VFS_MAX_PATH);
+        new_parent_path[new_len > 0 ? new_len - 1 : 0] = '\0';
+        new_parent = walk_path(mounts[new_idx].root, new_parent_path);
     } else {
         new_parent = mounts[new_idx].root;
     }
@@ -844,11 +845,11 @@ int vfs_rename_ex(const char *old_path, const char *new_path, uint32_t flags)
          * filesystem's directory node cache with THIS directory's
          * children, clobbering the slot backing the parent -- the rename
          * would then target the wrong cluster. Re-resolve before
-         * dispatching (parent_path still holds the new-path parent,
-         * which equals the old-path parent per the same-directory check
+         * dispatching (old_parent_path still holds the old-path parent,
+         * which equals the new-path parent per the same-directory check
          * above). */
-        old_parent = (len > 0) ? walk_path(mounts[new_idx].root, parent_path)
-                               : mounts[new_idx].root;
+        old_parent = (old_len > 0) ? walk_path(mounts[old_idx].root, old_parent_path)
+                                   : mounts[old_idx].root;
         if (!old_parent || !old_parent->ops || !old_parent->ops->rename)
             return -1;
     }
