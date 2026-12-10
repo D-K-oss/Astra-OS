@@ -1,4 +1,3 @@
-#!/usr/bin/env bash
 # ============================================================================
 # setup.sh -- One-command development environment setup
 #
@@ -73,12 +72,13 @@ OVMF_VARS_CANDIDATES=(
 # Entry format: "check_cmd:display_name:minimum:version_probe"
 # version_probe is a small awk/sed pipeline that extracts a dotted version
 # from the tool's output. Keeping these inline so docs and script stay aligned.
+# Minimums are set to what Ubuntu 26.04 (CI container base) provides.
 VERSION_SPECS=(
-    "clang-19:clang-19:19.1.0:clang-19 --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
-    "ld.lld-19:ld.lld-19:19.1.0:ld.lld-19 --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
-    "llvm-objcopy-19:llvm-objcopy-19:19.1.0:llvm-objcopy-19 --version 2>&1 | head -3 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
-    "llvm-ar-19:llvm-ar-19:19.1.0:llvm-ar-19 --version 2>&1 | head -3 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
-    "llvm-nm-19:llvm-nm-19:19.1.0:llvm-nm-19 --version 2>&1 | head -3 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
+    "clang-19:clang-19:19.0.0:clang-19 --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
+    "ld.lld-19:ld.lld-19:19.0.0:ld.lld-19 --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
+    "llvm-objcopy-19:llvm-objcopy-19:19.0.0:llvm-objcopy-19 --version 2>&1 | head -3 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
+    "llvm-ar-19:llvm-ar-19:19.0.0:llvm-ar-19 --version 2>&1 | head -3 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
+    "llvm-nm-19:llvm-nm-19:19.0.0:llvm-nm-19 --version 2>&1 | head -3 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
     "nasm:nasm:2.15.05:nasm -v 2>&1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
     "gawk:gawk:5.0:gawk --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
     "make:make:4.0:make --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
