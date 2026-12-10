@@ -2,11 +2,11 @@
  * syscall.h -- System call interface (INT 0x80 numbers + dispatcher)
  *
  * This header provides the SYS_* syscall number constants for the INT 0x80
- * fast path and the syscall_dispatch() prototype. The individual syscall
+ * fast path and the syscall_handler() prototype. The individual syscall
  * implementations in src/kernel/sched/syscall.c are static and return
  * NTSTATUS (int32_t); their prototypes are intentionally omitted here to
  * avoid return-type mismatches (NTSTATUS vs int64_t) when this header is
- * included by syscall.c. The single exported symbol is syscall_dispatch().
+ * included by syscall.c. The single exported symbol is syscall_handler().
  * ============================================================================ */
 #pragma once
 #include "kernel/types.h"
@@ -88,4 +88,4 @@ int64_t sys_test_report_dispatch(struct task *t, uint64_t passed,
 #define FAULT_SITE_PEB_FRAMES 3
 #define FAULT_SITE_FORK_CHILD_PML4 4
 #define FAULT_SITE_MAX 4
-uint64_t syscall_dispatch(struct interrupt_frame *frame);
+uint64_t syscall_handler(struct interrupt_frame *frame);
