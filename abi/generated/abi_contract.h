@@ -56,7 +56,7 @@
  * disagreement. A kernel-side renumber that slipped through review
  * but skipped this generator surfaces at process start, not at the
  * first syscall with corrupted semantics. */
-#define IMPOSSIBLE_OS_ABI_HASH   0x1F4B2AC476B3B3ADULL
+#define IMPOSSIBLE_OS_ABI_HASH   0x6F6549B8F2721AD2ULL
 
 #endif /* IMPOSSIBLE_OS_ABI_CONTRACT_H */
 
@@ -135,75 +135,60 @@
 #define FAULT_SITE_PEB_FRAMES    3
 #define FAULT_SITE_FORK_CHILD_PML4 4
 #define FAULT_SITE_MAX           4
-#define SYS_NT_WRITE             0x0013
-#define SYS_NT_READ              0x0012
-#define SYS_NT_EXIT              0x0033
-#define SYS_NT_YIELD             0x0044
-#define SYS_NT_WAITPID           0x0006
-#define SYS_NT_READDIR           0x0017
-#define SYS_NT_GETPROCS          0x00D0
-#define SYS_NT_SHUTDOWN          0x00D7
-#define SYS_NT_PIPE              0x001B
-#define SYS_NT_SHMEM_CREATE      0x005C
-#define SYS_NT_SHMEM_MAP         0x005E
-#define SYS_NT_CLOSE             0x0000
 
 /* ---- INT 0x80 argument counts (ARGC_SYS_*), read from syscall_handler() -------------- */
-#define ARGC_SYS_ABI_HANDSHAKE       0
-#define ARGC_SYS_CLOSEHANDLE         1
-#define ARGC_SYS_EXEC                3
 #define ARGC_SYS_EXIT                1
-#define ARGC_SYS_FAULT_INJECT        2
-#define ARGC_SYS_FORK                0
-#define ARGC_SYS_GENCONSOLECTRL      2
-#define ARGC_SYS_GETPGID             1
-#define ARGC_SYS_GETPGRP             0
-#define ARGC_SYS_GETPID              0
-#define ARGC_SYS_GETPROCS            2
-#define ARGC_SYS_GETSID              1
-#define ARGC_SYS_KILL                1
-#define ARGC_SYS_LOG                 3
-#define ARGC_SYS_NETINFO             2
-#define ARGC_SYS_OPENDIROBJ          2
-#define ARGC_SYS_OPENFILE            2
-#define ARGC_SYS_PING                2
-#define ARGC_SYS_PIPE                1
-#define ARGC_SYS_QUERYDIROBJ         3
+#define ARGC_SYS_MPROTECT            3
 #define ARGC_SYS_READ                3
-#define ARGC_SYS_READDIR             3
 #define ARGC_SYS_READFILE            3
-#define ARGC_SYS_READHANDLE          3
-#define ARGC_SYS_REBOOT              0
-#define ARGC_SYS_SETPGID             2
-#define ARGC_SYS_SETSID              0
-#define ARGC_SYS_SHMEM_CREATE        2
-#define ARGC_SYS_SHMEM_MAP           1
-#define ARGC_SYS_SHUTDOWN            0
-#define ARGC_SYS_SIGNAL              2
-#define ARGC_SYS_TCGETPGRP           0
-#define ARGC_SYS_TCSETPGRP           1
-#define ARGC_SYS_TEST_REPORT         3
-#define ARGC_SYS_UNMAPVIEW           1
-#define ARGC_SYS_UPTIME              0
-#define ARGC_SYS_WAITPID             1
 #define ARGC_SYS_WRITE               3
-#define ARGC_SYS_WRITEHANDLE         3
-#define ARGC_SYS_YIELD               0
 /* No INT 0x80 case, so no count ("none" in the fingerprint):
+ *   SYS_ABI_HANDSHAKE
+ *   SYS_CLOSEHANDLE
+ *   SYS_EXEC
+ *   SYS_FAULT_INJECT
+ *   SYS_FORK
+ *   SYS_GENCONSOLECTRL
+ *   SYS_GETPGID
+ *   SYS_GETPGRP
+ *   SYS_GETPID
+ *   SYS_GETPROCS
+ *   SYS_GETSID
+ *   SYS_KILL
+ *   SYS_LOG
  *   SYS_MMAP
  *   SYS_MUNMAP
- *   SYS_NT_CLOSE
- *   SYS_NT_EXIT
- *   SYS_NT_GETPROCS
- *   SYS_NT_PIPE
- *   SYS_NT_READ
- *   SYS_NT_READDIR
- *   SYS_NT_SHMEM_CREATE
- *   SYS_NT_SHMEM_MAP
- *   SYS_NT_SHUTDOWN
- *   SYS_NT_WAITPID
- *   SYS_NT_WRITE
- *   SYS_NT_YIELD
+ *   SYS_NETINFO
+ *   SYS_OPENDIROBJ
+ *   SYS_OPENFILE
+ *   SYS_PING
+ *   SYS_PIPE
+ *   SYS_PROT_EXEC
+ *   SYS_PROT_EXEC_READ
+ *   SYS_PROT_EXEC_READWRITE
+ *   SYS_PROT_NOCACHE
+ *   SYS_PROT_NONE
+ *   SYS_PROT_READ
+ *   SYS_PROT_WRITE
+ *   SYS_PROT_WRITECOMBINE
+ *   SYS_QUERYDIROBJ
+ *   SYS_READDIR
+ *   SYS_READHANDLE
+ *   SYS_REBOOT
+ *   SYS_SETPGID
+ *   SYS_SETSID
+ *   SYS_SHMEM_CREATE
+ *   SYS_SHMEM_MAP
+ *   SYS_SHUTDOWN
+ *   SYS_SIGNAL
+ *   SYS_TCGETPGRP
+ *   SYS_TCSETPGRP
+ *   SYS_TEST_REPORT
+ *   SYS_UNMAPVIEW
+ *   SYS_UPTIME
+ *   SYS_WAITPID
+ *   SYS_WRITEHANDLE
+ *   SYS_YIELD
  */
 
 /* ---- SSDT service numbers (SSDT_*) -- fastpath probe --------------------------------------------------------- */
@@ -217,23 +202,11 @@
 #define STATUS_NOT_IMPLEMENTED           0xC0000002
 #define STATUS_INVALID_HANDLE            0xC0000008
 #define STATUS_ACCESS_DENIED             0xC0000022
-#define STATUS_INSUFFICIENT_RESOURCES    0xC000009A
-#define STATUS_NO_MEMORY                 0xC0000017
-#define STATUS_INVALID_PARAMETER         0xC000000D
-#define STATUS_BUFFER_TOO_SMALL          0xC0000023
-#define STATUS_INFO_LENGTH_MISMATCH      0xC0000004
-#define STATUS_NOT_FOUND                 0xC0000225
-#define STATUS_OBJECT_NAME_NOT_FOUND     0xC0000034
-#define STATUS_OBJECT_NAME_COLLISION     0xC0000035
-#define STATUS_OBJECT_PATH_NOT_FOUND     0xC000003A
-#define STATUS_DISK_FULL                 0xC000007F
-#define STATUS_FILE_CLOSED               0xC0000018
-#define STATUS_END_OF_FILE               0xC0000011
-#define STATUS_PENDING                   0x00000103
-#define STATUS_MORE_ENTRIES              0x00000105
-#define STATUS_NO_MORE_ENTRIES           0x8000001A
-#define STATUS_BUFFER_OVERFLOW           0x80000005
-#define STATUS_INVALID_HANDLE            0xC0000008
-#define STATUS_UNSUCCESSFUL              0xC0000001
 
-#endif /* IMPOSSIBLE_OS_ABI_NUMBERS_H */
+/* ---- Kernel exit statuses (TASK_EXIT_*) -- resolved, signed --------------------------------------------------------- */
+#define TASK_EXIT_EXEC_IMAGE_DESTROYED   (-1001)
+
+/* ---- crt0 handshake failure exit status --------------------------------------------------- */
+#define EX_ABI_MISMATCH          0x42
+
+#endif /* ABI_CONTRACT_WANT_NUMBERS */
