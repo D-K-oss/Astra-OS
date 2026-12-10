@@ -32,8 +32,8 @@ static uint64_t page_protect_to_vmm(uint32_t protect)
 #define NT_VM_U64_MAX   0xFFFFFFFFFFFFFFFFULL
 #define NT_VM_MAX_PAGES 0x100000ULL
 
-static NTSTATUS nt_vm_check_range(uintptr_t base, uint64_t size,
-                                  uint64_t *out_size, uint64_t *out_pages)
+NTSTATUS nt_vm_check_range(uintptr_t base, uint64_t size,
+                           uint64_t *out_size, uint64_t *out_pages)
 {
     uint64_t rounded, pages;
     if (size == 0)
