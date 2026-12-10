@@ -78,13 +78,6 @@ static int str_eq(const char *a, const char *b)
     return *a == *b;
 }
 
-static uint32_t str_len(const char *s)
-{
-    uint32_t len = 0;
-    while (s[len]) len++;
-    return len;
-}
-
 static void str_copy(char *dst, const char *src, uint32_t max)
 {
     uint32_t i;
@@ -691,11 +684,15 @@ int vfs_create(const char *path, uint8_t type)
         p++;
     }
 
-    /* Build parent path */
+    /* Build parent path. len is the prefix length INCLUDING the trailing
+     * separator, so it must fit parent_path (minus the final NUL). */
+    if ((uint64_t)(name - rest) > VFS_MAX_PATH)
+        return -1;                    /* too long to split safely */
     len = (uint32_t)(name - rest);
     if (len > 0) {
-        str_copy(parent_path, rest, len < VFS_MAX_PATH ? len + 1 : VFS_MAX_PATH);
-        parent_path[len > 0 ? len - 1 : 0] = '\0';   /* remove trailing slash */
+        str_copy(parent_path, rest,
+                 (len + 1 <= VFS_MAX_PATH) ? len + 1 : VFS_MAX_PATH);
+        parent_path[len - 1] = '\0';   /* remove trailing slash */
         parent = walk_path(mounts[idx].root, parent_path);
     } else {
         parent = mounts[idx].root;
@@ -709,6 +706,16 @@ int vfs_create(const char *path, uint8_t type)
         struct vfs_node *existing = parent->ops->finddir(parent, name);
         if (existing)
             return -1;  /* EEXIST: file already exists */
+
+        /* The finddir above can rebuild the filesystem's directory node
+         * cache with THIS directory's children, clobbering the slot that
+         * backs 'parent' (FAT32 per-volume dir_files cache) -- its fs_data
+         * would then describe a child and the create would land in the
+         * wrong cluster. Re-resolve parent before dispatching. */
+        parent = (len > 0) ? walk_path(mounts[idx].root, parent_path)
+                           : mounts[idx].root;
+        if (!parent || !parent->ops || !parent->ops->create)
+            return -1;
     }
 
     return parent->ops->create(parent, name, type);
@@ -736,10 +743,13 @@ int vfs_unlink(const char *path)
         p++;
     }
 
+    if ((uint64_t)(name - rest) > VFS_MAX_PATH)
+        return -1;                    /* too long to split safely */
     len = (uint32_t)(name - rest);
     if (len > 0) {
-        str_copy(parent_path, rest, len < VFS_MAX_PATH ? len + 1 : VFS_MAX_PATH);
-        parent_path[len > 0 ? len - 1 : 0] = '\0';
+        str_copy(parent_path, rest,
+                 (len + 1 <= VFS_MAX_PATH) ? len + 1 : VFS_MAX_PATH);
+        parent_path[len - 1] = '\0';
         parent = walk_path(mounts[idx].root, parent_path);
     } else {
         parent = mounts[idx].root;
@@ -800,10 +810,13 @@ int vfs_rename_ex(const char *old_path, const char *new_path, uint32_t flags)
             old_name = p + 1;
         p++;
     }
+    if ((uint64_t)(old_name - old_rest) > VFS_MAX_PATH)
+        return -1;                    /* too long to split safely */
     old_len = (uint32_t)(old_name - old_rest);
     if (old_len > 0) {
-        str_copy(old_parent_path, old_rest, old_len < VFS_MAX_PATH ? old_len + 1 : VFS_MAX_PATH);
-        old_parent_path[old_len > 0 ? old_len - 1 : 0] = '\0';
+        str_copy(old_parent_path, old_rest,
+                 (old_len + 1 <= VFS_MAX_PATH) ? old_len + 1 : VFS_MAX_PATH);
+        old_parent_path[old_len - 1] = '\0';
         old_parent = walk_path(mounts[old_idx].root, old_parent_path);
     } else {
         old_parent = mounts[old_idx].root;
@@ -817,10 +830,13 @@ int vfs_rename_ex(const char *old_path, const char *new_path, uint32_t flags)
             new_name = p + 1;
         p++;
     }
+    if ((uint64_t)(new_name - new_rest) > VFS_MAX_PATH)
+        return -1;                    /* too long to split safely */
     new_len = (uint32_t)(new_name - new_rest);
     if (new_len > 0) {
-        str_copy(new_parent_path, new_rest, new_len < VFS_MAX_PATH ? new_len + 1 : VFS_MAX_PATH);
-        new_parent_path[new_len > 0 ? new_len - 1 : 0] = '\0';
+        str_copy(new_parent_path, new_rest,
+                 (new_len + 1 <= VFS_MAX_PATH) ? new_len + 1 : VFS_MAX_PATH);
+        new_parent_path[new_len - 1] = '\0';
         new_parent = walk_path(mounts[new_idx].root, new_parent_path);
     } else {
         new_parent = mounts[new_idx].root;
