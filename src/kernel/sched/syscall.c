@@ -13,6 +13,7 @@
 #include "kernel/idt.h"
 #include "kernel/vectors.h"
 #include "kernel/nt/ntstatus.h"
+#include "kernel/nt/nt_memory.h"   /* nt_vm_check_range (SYS_MPROTECT) */
 #include "kernel/nt/zw.h"
 #include "kernel/security/privileges.h"  /* SeSinglePrivilegeCheck, SeShutdownPrivilege */
 #include "kernel/nt/syscall_filter.h"   /* syscall_filter_task_dead on SYS_KILL */
