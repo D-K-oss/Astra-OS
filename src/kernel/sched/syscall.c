@@ -226,16 +226,16 @@ static NTSTATUS sys_readfile(uint64_t name_ptr, uint64_t buf_ptr,
         file = vfs_finddir(root, name);
     }
     if (!file)
-        return STATUS_OBJECT_NAME_NOT_FOUND;
-
-    /* NOT instrumented with the task_acct_note_read_io seam, deliberately.
+        return STATUS_OBJECT_NAME_NOT_FOUND;    /* NOT instrumented with the task_acct_note_read_io seam, deliberately.
      * This primitive is slated for RETIREMENT in favour of NtReadFile (which
      * already routes through the canonical seam), and it hands the caller's
      * ring-3 `buf` straight to vfs_read for the filesystem to write through in
      * kernel mode. Adding accounting here would both instrument a path being
      * deleted and imply this syscall is a supported, reviewed I/O route. The
-     * missing accounting
- */
+     * missing accounting is intentional.
+     */
+    return STATUS_SUCCESS;
+}
 
 /* SYS_MPROTECT: change protection on a memory region. */
 static NTSTATUS sys_mprotect(uint64_t addr, uint64_t len, uint64_t prot)
