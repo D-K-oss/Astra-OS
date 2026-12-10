@@ -13,7 +13,6 @@
 #include "kernel/idt.h"
 #include "kernel/vectors.h"
 #include "kernel/nt/ntstatus.h"
-#include "kernel/nt/nt_memory.h"   /* nt_vm_check_range (SYS_MPROTECT) */
 #include "kernel/nt/zw.h"
 #include "kernel/security/privileges.h"  /* SeSinglePrivilegeCheck, SeShutdownPrivilege */
 #include "kernel/nt/syscall_filter.h"   /* syscall_filter_task_dead on SYS_KILL */
@@ -311,37 +310,41 @@ static NTSTATUS sys_mprotect(uint64_t addr, uint64_t len, uint64_t prot)
 }
 
 /* ============================================================================
- * syscall_dispatch -- INT 0x80 (Linux-style) syscall dispatcher
+ * syscall_handler -- INT 0x80 (Linux-style) syscall dispatcher
  *
  * Called from isr_handler via the IDT for vector 128 (INT 0x80).
  * Syscall number in frame->rax, arguments in frame->rdi, frame->rsi,
  * frame->rdx, frame->r10, frame->r8, frame->r9 (Linux x86-64 ABI).
  * Returns the frame pointer (for preemptive scheduling).
+ *
+ * The names arg1..arg3 are part of the ABI contract: gen-user-abi.py reads
+ * the argument count of every SYS_* case from them (and rejects a handler
+ * whose prologue no longer copies frame->rdi/rsi/rdx into them).
  * ============================================================================ */
-uint64_t syscall_dispatch(struct interrupt_frame *frame)
+uint64_t syscall_handler(struct interrupt_frame *frame)
 {
+    uint64_t arg1 = frame->rdi;
+    uint64_t arg2 = frame->rsi;
+    uint64_t arg3 = frame->rdx;
     uint64_t syscall_num = frame->rax;
     int64_t result = STATUS_NOT_IMPLEMENTED;
 
     switch (syscall_num) {
     case SYS_WRITE:
-        result = sys_write(frame->rdi, frame->rsi, frame->rdx,
-                           (uint64_t *)frame->r10);
+        result = sys_write(arg1, arg2, arg3, (uint64_t *)frame->r10);
         break;
     case SYS_READ:
-        result = sys_read(frame->rdi, frame->rsi, frame->rdx,
-                          (uint64_t *)frame->r10);
+        result = sys_read(arg1, arg2, arg3, (uint64_t *)frame->r10);
         break;
     case SYS_EXIT:
-        sys_exit(frame->rdi);
+        sys_exit(arg1);
         result = STATUS_SUCCESS;  /* never returns */
         break;
     case SYS_READFILE:
-        result = sys_readfile(frame->rdi, frame->rsi, frame->rdx,
-                              (uint64_t *)frame->r10);
+        result = sys_readfile(arg1, arg2, arg3, (uint64_t *)frame->r10);
         break;
     case SYS_MPROTECT:
-        result = sys_mprotect(frame->rdi, frame->rsi, frame->rdx);
+        result = sys_mprotect(arg1, arg2, arg3);
         break;
     default:
         result = STATUS_NOT_IMPLEMENTED;
