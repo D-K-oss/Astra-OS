@@ -15,6 +15,12 @@
  * Call once during Phase 3, after ssdt_init(). */
 void nt_memory_register_ssdt(void);
 
+/* Validate and page-round a user virtual-address range.  Shared by the NT
+ * handlers here and the legacy INT 0x80 SYS_MPROTECT path in syscall.c.
+ * Returns STATUS_INVALID_PARAMETER for zero/wrapping/oversized ranges. */
+NTSTATUS nt_vm_check_range(uintptr_t base, uint64_t size,
+                           uint64_t *out_size, uint64_t *out_pages);
+
 /* ---- Allocation type flags ---------------------------------------------- */
 
 #define MEM_COMMIT      0x00001000
