@@ -3941,11 +3941,14 @@ void registry_mark_dirty(reg_key_t *key)
 
 static void hive_ensure_dir(void)
 {
-    /* Create each path component if needed */
-    vfs_create("C:\\Impossible", 0);                          /* directory */
-    vfs_create("C:\\Impossible\\System", 0);
-    vfs_create("C:\\Impossible\\System\\Config", 0);
-    vfs_create("C:\\Impossible\\System\\Config\\Registry", 0);
+    /* Create each path component if needed. The type argument is the VFS
+     * node-type FLAG, not a boolean: passing 0 created regular FILES, so a
+     * volume that did not already carry these directories could never store
+     * the hive beneath them (walk_path cannot descend into a file). */
+    vfs_create("C:\\Impossible", VFS_DIRECTORY);
+    vfs_create("C:\\Impossible\\System", VFS_DIRECTORY);
+    vfs_create("C:\\Impossible\\System\\Config", VFS_DIRECTORY);
+    vfs_create("C:\\Impossible\\System\\Config\\Registry", VFS_DIRECTORY);
 }
 
 /* ---- registry_flush / registry_flush_checked ---- */
