@@ -100,7 +100,7 @@ jobs:
           echo "Build log last line: $LAST_LINE"
           if [ "$LAST_LINE" != "=== BUILD OK ===" ]; then
             echo "::error::Build did not complete successfully"
-            tail -30 build/build.log
+            tail -30 build.build.log
             exit 1
           fi
           echo "✅ Build succeeded"
@@ -138,7 +138,7 @@ jobs:
           echo "Release build log last line: $LAST_LINE"
           if [ "$LAST_LINE" != "=== BUILD OK ===" ]; then
             echo "::error::Release-flavor build did not complete successfully"
-            tail -30 build/build.log
+            tail -30 build.build.log
             exit 1
           fi
           echo "✅ Release-flavor build succeeded"
@@ -206,6 +206,28 @@ jobs:
           SIZE=$(stat -c%s build/system-disk.vdi)
           echo "✅ system-disk.vdi: $(( SIZE / 1024 / 1024 )) MiB"
 
+      # ── Build release disk image (for ISO) ──────────────────────────────
+      # scripts/release/build-image.sh creates the reproducible release image
+      # at build/release/disk.img which is the input for build-iso.sh
+      - name: Build release disk image
+        run: |
+          bash scripts/release/build-image.sh --out build/release/disk.img --format iso
+          SIZE=$(stat -c%s build/release/disk.img)
+          echo "✅ release disk.img: $(( SIZE / 1024 / 1024 )) MiB"
+
+      # ── Build ISO (Hybrid UEFI El Torito) ───────────────────────────────
+      # scripts/release/build-iso.sh produces the bootable ISO from the release disk image
+      - name: Build ISO
+        run: |
+          bash scripts/release/build-iso.sh --in build/release/disk.img --out build/release/disk.iso
+          SIZE=$(stat -c%s build/release/disk.iso)
+          SHA=$(sha256sum build/release/disk.iso | awk '{print $1}')
+          echo "✅ disk.iso: $(( SIZE / 1024 / 1024 )) MiB  sha256=$SHA"
+          echo "iso_path=build/release/disk.iso" >> "$GITHUB_OUTPUT"
+          echo "iso_size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "iso_sha256=$SHA" >> "$GITHUB_OUTPUT"
+        id: iso
+
       # ── Generate full changelog ────────────────────────────────────────
       - name: Generate categorized changelog
         run: |
@@ -224,6 +246,7 @@ jobs:
           # Copy assets into release staging directory
           cp build/system-disk.img "$RELEASE_DIR/system-disk.img"
           cp build/system-disk.vdi "$RELEASE_DIR/system-disk.vdi"
+          cp build/release/disk.iso "$RELEASE_DIR/disk.iso"
           cp docs/getting-started/qemu.md "$RELEASE_DIR/QEMU-Setup-Guide.md"
           cp docs/getting-started/virtualbox.md "$RELEASE_DIR/VirtualBox-Setup-Guide.md"
           cp build/build.log "$RELEASE_DIR/build.log"
@@ -234,6 +257,7 @@ jobs:
           zip -9 -j "$ZIP_NAME" \
             release/system-disk.img \
             release/system-disk.vdi \
+            release/disk.iso \
             release/QEMU-Setup-Guide.md \
             release/VirtualBox-Setup-Guide.md \
             release/build.log \
@@ -288,6 +312,7 @@ jobs:
             echo "|------|-------------|"
             echo "| \`system-disk.img\` | Raw GPT disk image — use with QEMU or write to USB |"
             echo "| \`system-disk.vdi\` | VirtualBox native format — import directly |"
+            echo "| \`disk.iso\` | Hybrid UEFI El Torito ISO — burn to CD or mount in VM |"
             echo "| \`CHANGELOG.md\` | Full categorized changelog (grouped by component) |"
             echo "| \`QEMU-Setup-Guide.md\` | Step-by-step QEMU installation and configuration |"
             echo "| \`VirtualBox-Setup-Guide.md\` | Step-by-step VirtualBox setup |"
