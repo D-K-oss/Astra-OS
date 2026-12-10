@@ -81,6 +81,9 @@ static int str_eq(const char *a, const char *b)
 static void str_copy(char *dst, const char *src, uint32_t max)
 {
     uint32_t i;
+
+    if (!dst || !src || max == 0)
+        return;
     for (i = 0; i < max - 1 && src[i]; i++)
         dst[i] = src[i];
     dst[i] = '\0';
@@ -91,6 +94,9 @@ static void str_copy(char *dst, const char *src, uint32_t max)
 void vfs_path_fold(const char *in, char *out, uint32_t max)
 {
     uint32_t i;
+
+    if (!in || !out || max == 0)
+        return;
     for (i = 0; i < max - 1 && in[i]; i++) {
         char c = in[i];
         if (c >= 'a' && c <= 'z') c -= 32;
@@ -205,6 +211,7 @@ static struct vfs_node *walk_path(struct vfs_node *root, const char *path)
     struct vfs_node *current = root;
     char component[VFS_MAX_NAME];
     uint32_t ci = 0;
+    int overlong = 0;
     const char *p = path;
 
     /* Empty path = root */
@@ -214,6 +221,10 @@ static struct vfs_node *walk_path(struct vfs_node *root, const char *path)
     while (1) {
         if (*p == '\\' || *p == '/' || *p == '\0') {
             if (ci > 0) {
+                /* A component that did not fit would otherwise be silently
+                 * truncated and alias a different file. */
+                if (overlong)
+                    return (struct vfs_node *)0;
                 component[ci] = '\0';
 
                 /* Look up this component in the current directory */
@@ -225,6 +236,7 @@ static struct vfs_node *walk_path(struct vfs_node *root, const char *path)
                     return (struct vfs_node *)0;
 
                 ci = 0;
+                overlong = 0;
             }
 
             if (*p == '\0')
@@ -232,6 +244,8 @@ static struct vfs_node *walk_path(struct vfs_node *root, const char *path)
         } else {
             if (ci < VFS_MAX_NAME - 1)
                 component[ci++] = *p;
+            else
+                overlong = 1;
         }
         p++;
     }
@@ -365,10 +379,16 @@ int vfs_lock_file(struct vfs_node *node, uint32_t owner_id,
                   uint64_t offset, uint64_t length, int exclusive)
 {
     uint32_t i;
-    uint64_t new_end = offset + length;
+    uint64_t new_end;
 
     if (!node || length == 0)
         return -1;
+
+    /* Reject a range that wraps: new_end would otherwise look small and
+     * miss every existing lock. */
+    if (offset > ~(uint64_t)0 - length)
+        return STATUS_INVALID_PARAMETER;
+    new_end = offset + length;
 
     /* Check for conflicts */
     for (i = 0; i < VFS_MAX_LOCKS; i++) {
@@ -511,8 +531,12 @@ struct vfs_node *vfs_open(const char *path, uint32_t flags)
     if (!node) {
         /* VFS_O_CREATE: create the file if it doesn't exist, then re-walk */
         if (flags & VFS_O_CREATE) {
-            if (vfs_create(path, VFS_FILE) != 0)
-                return (struct vfs_node *)0;
+            /* Ignore a create failure: the only expected one is EEXIST from
+             * a concurrent creator between the walk above and here, and the
+             * re-walk below turns that into a successful open. Any real
+             * failure (missing parent, no space, read-only volume) also
+             * leaves the re-walk empty, so the open still fails. */
+            (void)vfs_create(path, VFS_FILE);
             node = walk_path(mounts[idx].root, rest);
         }
         if (!node)
@@ -1061,10 +1085,20 @@ uint32_t vfs_query_volume_flags(char drive_letter, char *fs_name, uint32_t name_
     }
 
     if (mounts[idx].driver && mounts[idx].driver->name) {
+        uint32_t k = 0;
+        int is_ntfs = 1;
+        int is_ixfs = 1;
+
         name = mounts[idx].driver->name;
+        /* Bounded compare: driver->name can be shorter than 4 chars, so
+         * indexing name[0..3] directly could over-read its terminator. */
+        while (k < 4 && name[k]) {
+            if (name[k] != "NTFS"[k]) is_ntfs = 0;
+            if (name[k] != "IXFS"[k]) is_ixfs = 0;
+            k++;
+        }
         /* NTFS and IXFS support persistent ACLs */
-        if ((name[0] == 'N' && name[1] == 'T' && name[2] == 'F' && name[3] == 'S') ||
-            (name[0] == 'I' && name[1] == 'X' && name[2] == 'F' && name[3] == 'S'))
+        if (k == 4 && (is_ntfs || is_ixfs))
             flags |= VFS_VOL_PERSISTENT_ACLS;
     }
 
