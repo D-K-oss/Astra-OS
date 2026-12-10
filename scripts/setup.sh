@@ -89,7 +89,7 @@ VERSION_SPECS=(
     "qemu-img:qemu-img:7.0:qemu-img --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+' | head -1"
     "mcopy:mtools mcopy:4.0:{ mcopy -V 2>&1 || mcopy --version 2>&1; } | head -1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
     "mmd:mtools mmd:4.0:{ mmd -V 2>&1 || mmd --version 2>&1; } | head -1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
-    "mkfs.fat:dosfstools mkfs.fat:4.0:{ mkfs.fat -V 2>&1 || mkfs.fat --version 2>&1; } | head -1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
+    "mkfs.fat:dosfstools mkfs.fat:4.0:{ mkfs.fat -V 2>&1 || mkfs.fat --version 2>&1 || mkfs.fat -h 2>&1; } | head -10 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1"
     "bear:bear (optional):3.0:bear --version 2>&1 | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1"
 )
 
