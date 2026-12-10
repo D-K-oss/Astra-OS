@@ -1,5 +1,12 @@
 /* ============================================================================
- * syscall.h -- System call interface
+ * syscall.h -- System call interface (INT 0x80 numbers + dispatcher)
+ *
+ * This header provides the SYS_* syscall number constants for the INT 0x80
+ * fast path and the syscall_dispatch() prototype. The individual syscall
+ * implementations in src/kernel/sched/syscall.c are static and return
+ * NTSTATUS (int32_t); their prototypes are intentionally omitted here to
+ * avoid return-type mismatches (NTSTATUS vs int64_t) when this header is
+ * included by syscall.c. The single exported symbol is syscall_dispatch().
  * ============================================================================ */
 #pragma once
 #include "kernel/types.h"
@@ -81,40 +88,4 @@ int64_t sys_test_report_dispatch(struct task *t, uint64_t passed,
 #define FAULT_SITE_PEB_FRAMES 3
 #define FAULT_SITE_FORK_CHILD_PML4 4
 #define FAULT_SITE_MAX 4
-int64_t syscall_dispatch(struct interrupt_frame *frame);
-int64_t sys_readdir(uint64_t name_buf, uint64_t bufsize, uint64_t index);
-int64_t sys_getprocs(uint64_t buf, uint64_t bufsize);
-int64_t sys_kill(uint64_t pid);
-int64_t sys_uptime(void);
-void sys_reboot(void);
-void sys_shutdown(void);
-int64_t sys_ping(uint64_t ip_addr);
-int64_t sys_netinfo(uint64_t buf, uint64_t size);
-int64_t sys_log(uint64_t level, uint64_t msg, uint64_t len);
-int64_t sys_getpid(void);
-int64_t sys_setpgid(uint64_t pid, uint64_t pgid);
-int64_t sys_getpgid(uint64_t pid);
-int64_t sys_setsid(void);
-int64_t sys_getsid(uint64_t pid);
-int64_t sys_getpgrp(void);
-int64_t sys_tcsetpgrp(uint64_t pgid);
-int64_t sys_tcgetpgrp(void);
-int64_t sys_genconsolectrl(uint64_t event, uint64_t pgid);
-int64_t sys_pipe(uint64_t fds);
-int64_t sys_signal(uint64_t sig, uint64_t handler);
-int64_t sys_shmem_create(uint64_t name, uint64_t size);
-int64_t sys_shmem_map(uint64_t id);
-int64_t sys_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags,
-                 uint64_t fd, uint64_t off);
-int64_t sys_munmap(uint64_t addr, uint64_t len);
-int64_t sys_openfile(uint64_t path, uint64_t access);
-int64_t sys_closehandle(uint64_t handle);
-int64_t sys_readhandle(uint64_t handle, uint64_t buf, uint64_t size);
-int64_t sys_opendirobj(uint64_t name, uint64_t access, uint64_t handle_ptr);
-int64_t sys_querydirobj(uint64_t handle, uint64_t buf, uint64_t count,
-                        uint64_t ctx_ptr, uint64_t ret_ptr);
-int64_t sys_writehandle(uint64_t handle, uint64_t buf, uint64_t size);
-int64_t sys_unmapview(uint64_t addr);
-int64_t sys_mprotect(uint64_t addr, uint64_t len, uint64_t prot);
-int64_t sys_test_report(uint64_t passed, uint64_t failed, uint64_t skipped);
-int64_t sys_abi_handshake(void);
+uint64_t syscall_dispatch(struct interrupt_frame *frame);
