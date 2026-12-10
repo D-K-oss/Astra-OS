@@ -160,29 +160,50 @@ static NTSTATUS sys_read(uint64_t fd, uint64_t buf, uint64_t len,
         return STATUS_SUCCESS;
     }
 
-    /* Wait for the first byte */
-    for (;;) {
-        if (terminal_is_open()) {
-            c = terminal_trygetchar();
-        } else {
-            c = input_trygetchar();
+    /* Read bytes until buffer full, NUL encountered, or EOF */
+    i = 0;
+    while (i < len) {
+        /* Blocking read for the next byte */
+        for (;;) {
+            if (terminal_is_open()) {
+                c = terminal_trygetchar();
+            } else {
+                c = input_trygetchar();
+            }
+            if (c != 0)
+                break;
+            yield();
         }
-        if (c != 0)
-            break;
-        yield();
-    }
-    dst[0] = c;
 
-    /* Fill remaining bytes non-blocking */
-    for (i = 1; i < len; i++) {
-        if (terminal_is_open())
-            c = terminal_trygetchar();
-        else
-            c = input_trygetchar();
-        if (c == 0)
+        /* Check for NUL terminator */
+        if (c == '\0')
             break;
-        dst[i] = c;
+
+        dst[i++] = c;
+
+        /* If buffer is full, stop and let caller handle it */
+        if (i >= len)
+            break;
+
+        /* After first byte, read remaining bytes non-blocking */
+        while (i < len) {
+            if (terminal_is_open())
+                c = terminal_trygetchar();
+            else
+                c = input_trygetchar();
+            if (c == 0)
+                break;
+            if (c == '\0')
+                break;
+            dst[i++] = c;
+            if (i >= len)
+                break;
+        }
+        /* If no more bytes available or NUL/EOF, exit outer loop */
+        if (c == 0 || c == '\0' || i >= len)
+            break;
     }
+
     *bytes_out = i;
     return STATUS_SUCCESS;
 }
