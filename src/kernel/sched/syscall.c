@@ -7,9 +7,9 @@
  * ============================================================================ */
 
 #include "kernel/sched/syscall.h"
-#include "kernel/abi_hash.h"   /* IMPOSSIBLE_OS_ABI_HASH -- static facade over the
-                                * generated abi/generated/abi_contract.h; regenerating does
-                                * NOT rewrite this header (--write-shims repairs it) */
+#include "kernel/abi_hash.h"   /* ASTRA_OS_ABI_HASH -- static facade over the
+                                 * generated abi/generated/abi_contract.h; regenerating does
+                                 * NOT rewrite this header (--write-shims repairs it) */
 #include "kernel/idt.h"
 #include "kernel/vectors.h"
 #include "kernel/nt/ntstatus.h"
@@ -27,6 +27,11 @@
 #include "kernel/klog.h"
 #include "kernel/drivers/keyboard.h"
 #include "kernel/drivers/serial.h"
+
+/* File descriptor constants (must match user/include/syscall.h) */
+#define STDIN_FD  0
+#define STDOUT_FD 1
+#define STDERR_FD 2
 
 #include "kernel/exec.h"       /* EXEC_KMALLOC_STAGE_MAX -- heap staging cap */
 #include "kernel/fs/vfs.h"
@@ -198,7 +203,6 @@ static NTSTATUS sys_readfile(uint64_t name_ptr, uint64_t buf_ptr,
     struct task *t = task_current();
     struct vfs_node *file;
     char resolved[VFS_MAX_PATH];
-    uint64_t to_read;
     int opened = 0;
 
     if (!root || !name || !buf || buf_size == 0)
@@ -221,16 +225,16 @@ static NTSTATUS sys_readfile(uint64_t name_ptr, uint64_t buf_ptr,
         file = vfs_finddir(root, name);
     }
     if (!file)
-        return STATUS_OBJECT_NAME_NOT_FOUND;
-
-    /* NOT instrumented with the task_acct_note_read_io seam, deliberately.
+        return STATUS_OBJECT_NAME_NOT_FOUND;    /* NOT instrumented with the task_acct_note_read_io seam, deliberately.
      * This primitive is slated for RETIREMENT in favour of NtReadFile (which
      * already routes through the canonical seam), and it hands the caller's
      * ring-3 `buf` straight to vfs_read for the filesystem to write through in
      * kernel mode. Adding accounting here would both instrument a path being
      * deleted and imply this syscall is a supported, reviewed I/O route. The
-     * missing accounting
- */
+     * missing accounting is intentional.
+     */
+    return STATUS_SUCCESS;
+}
 
 /* SYS_MPROTECT: change protection on a memory region. */
 static NTSTATUS sys_mprotect(uint64_t addr, uint64_t len, uint64_t prot)

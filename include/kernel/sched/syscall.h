@@ -82,10 +82,6 @@ int64_t sys_test_report_dispatch(struct task *t, uint64_t passed,
 #define FAULT_SITE_FORK_CHILD_PML4 4
 #define FAULT_SITE_MAX 4
 int64_t syscall_dispatch(struct interrupt_frame *frame);
-int64_t sys_write(uint64_t fd, uint64_t buf, uint64_t len);
-int64_t sys_read(uint64_t fd, uint64_t buf, uint64_t len);
-void sys_exit(uint64_t code);
-int64_t sys_readfile(uint64_t name_ptr, uint64_t buf_ptr, uint64_t buf_size);
 int64_t sys_readdir(uint64_t name_buf, uint64_t bufsize, uint64_t index);
 int64_t sys_getprocs(uint64_t buf, uint64_t bufsize);
 int64_t sys_kill(uint64_t pid);
