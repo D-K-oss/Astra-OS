@@ -1340,8 +1340,14 @@ def handler_arities(ast_text: str, source: bytes, handler: str,
         decls = _json_stream(ast_text)
     except ValueError as exc:
         return ({}, [f'the AST dump of {handler}() is not JSON: {exc}'])
+    # A prototype carries ParmVarDecl children too, so "has children" is not
+    # "has a body": the header prototype included by syscall.c would otherwise
+    # be counted as a second definition and reject every valid handler.
+    def _has_body(d):
+        kids = _children(d)
+        return bool(kids) and kids[-1].get('kind') == 'CompoundStmt'
     defs = [d for d in decls if d.get('kind') == 'FunctionDecl'
-            and d.get('name') == handler and _children(d)]
+            and d.get('name') == handler and _has_body(d)]
     if len(defs) != 1:
         return ({}, [f'expected one definition of {handler}() in the AST, '
                      f'found {len(defs)}'])
