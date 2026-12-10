@@ -9,7 +9,7 @@ Everything is written from the ground up: a custom UEFI bootloader, a 64-bit SMP
 ### Windows 11 where it matters
 
 - Win32 is the native API
-- Paths look like `C:\Impossible\System32\`
+- Paths look like `C:\Astra\System32\`
 - The desktop follows Windows 11 closely, with a slightly frostier glass
 
 ### Linux where it widens reach
