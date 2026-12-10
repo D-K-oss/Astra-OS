@@ -361,6 +361,7 @@ void vfs_break_oplock(struct vfs_node *node, uint32_t access)
             klog(LOG_DEBUG, "vfs", "oplock break: L2 -> None (%s)",
                  node->name);
             node->oplock_level = VFS_OPLOCK_NONE;
+            node->oplock_owner = 0;
         }
     }
 }
@@ -703,10 +704,14 @@ int vfs_create(const char *path, uint8_t type)
     if (!parent || !parent->ops || !parent->ops->create)
         return -1;
 
-    return parent->ops->create(parent, name, type);
+    /* Check if file already exists -- return error if it does (POSIX behavior) */
+    if (parent->ops->finddir) {
+        struct vfs_node *existing = parent->ops->finddir(parent, name);
+        if (existing)
+            return -1;  /* EEXIST: file already exists */
+    }
 
-    (void)str_eq;
-    (void)str_len;
+    return parent->ops->create(parent, name, type);
 }
 
 int vfs_unlink(const char *path)
