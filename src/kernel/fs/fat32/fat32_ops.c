@@ -143,13 +143,20 @@ static int fat32_file_read(struct vfs_node *node, uint32_t offset,
     uint32_t to_read;
     uint8_t *cluster_buf;
 
-    if (!f) return 0;
+    if (!f || !buffer) return -1;
     vol = f->volume;
     if (!vol || offset >= f->file_size)
         return 0;
 
-    if (offset + size > f->file_size)
-        size = f->file_size - offset;
+    /* Clamp in 64-bit: offset + size wraps uint32_t and would then skip the
+     * clamp, letting the loop read 'size' bytes past the file end. */
+    {
+        uint64_t remain = (uint64_t)f->file_size - offset;
+        if (remain < size)
+            size = (uint32_t)remain;
+    }
+    if (size == 0)
+        return 0;
 
     bytes_per_cluster = vol->bpb.sectors_per_cluster * 512;
     cluster_buf = (uint8_t *)kmalloc(bytes_per_cluster);
