@@ -233,17 +233,18 @@ static NTSTATUS sys_readfile(uint64_t name_ptr, uint64_t buf_ptr,
     if (pledge_check_file(t, VFS_O_READ) != STATUS_SUCCESS)
         pledge_terminate((uint32_t)SYS_READFILE);   /* noreturn */
 
-    if (t && __atomic_load_n(&t->unveil_active, __ATOMIC_ACQUIRE)) {
-        /* Resolve root-relative (matching the C:\ read below), require unveil
-         * 'r' on the EXACT path, and read THAT canonical path -- never validate
-         * one path and read another, and deny on any resolution failure. */
-        if (vfs_resolve_path("C:\\", name, resolved, sizeof(resolved)) != 0 ||
-            unveil_check(t, resolved, UNVEIL_R) != STATUS_SUCCESS)
-            return STATUS_ACCESS_DENIED;
-        file = vfs_open(resolved, VFS_O_READ);
-    } else {
-        file = vfs_finddir(root, name);
-    }
+    /* Resolve the path root-relative once, for BOTH branches. A bare
+     * finddir() matches only a direct child of C:\ and silently fails for
+     * "dir\\file"; it also skips the open/close lifecycle that vfs_close()
+     * below expects (handle tracking + the FS open hook). The unveil check
+     * (when active) validates the SAME canonical path that is then opened --
+     * never validate one path and read another. */
+    if (vfs_resolve_path("C:\\", name, resolved, sizeof(resolved)) != 0)
+        return STATUS_INVALID_PARAMETER;
+    if (t && __atomic_load_n(&t->unveil_active, __ATOMIC_ACQUIRE) &&
+        unveil_check(t, resolved, UNVEIL_R) != STATUS_SUCCESS)
+        return STATUS_ACCESS_DENIED;
+    file = vfs_open(resolved, VFS_O_READ);
     if (!file)
         return STATUS_OBJECT_NAME_NOT_FOUND;
 
