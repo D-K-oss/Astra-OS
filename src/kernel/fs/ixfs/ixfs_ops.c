@@ -21,17 +21,33 @@ static int ixfs_file_close(struct vfs_node *node)
 static int ixfs_file_read(struct vfs_node *node, uint32_t offset,
                           uint32_t size, uint8_t *buffer)
 {
-    struct ixfs_vnode *v = (struct ixfs_vnode *)node->fs_data;
-    struct ixfs_volume *vol = v->vol;
+    struct ixfs_vnode *v;
+    struct ixfs_volume *vol;
     uint32_t bytes_read = 0;
     uint32_t blk_index, blk_offset;
     uint8_t *data_buf;
 
-    if (!v || offset >= v->inode.i_size)
+    if (!node || !node->fs_data || !buffer)
+        return -1;
+
+    v = (struct ixfs_vnode *)node->fs_data;
+    vol = v->vol;
+    if (!vol)
+        return -1;
+
+    if (offset >= v->inode.i_size)
         return 0;
 
-    if (offset + size > v->inode.i_size)
-        size = v->inode.i_size - offset;
+    /* Clamp with 64-bit arithmetic: offset + size can wrap uint32_t, which
+     * would skip the clamp and let the loop emit 'size' bytes even though
+     * only (i_size - offset) remain. */
+    {
+        uint64_t remain = v->inode.i_size - offset;
+        if (remain < size)
+            size = (uint32_t)remain;
+    }
+    if (size == 0)
+        return 0;
 
     /* Inline fast path: data is stored directly in i_extents[] */
     if (v->inode.i_extent_flags & IXFS_INLINE) {
@@ -97,24 +113,43 @@ static int ixfs_file_read(struct vfs_node *node, uint32_t offset,
 static int ixfs_file_write(struct vfs_node *node, uint32_t offset,
                            uint32_t size, const uint8_t *buffer)
 {
-    struct ixfs_vnode *v = (struct ixfs_vnode *)node->fs_data;
-    struct ixfs_volume *vol = v->vol;
+    struct ixfs_vnode *v;
+    struct ixfs_volume *vol;
     uint32_t bytes_written = 0;
     uint32_t blk_index, blk_offset;
-
-    if (vol->read_only) return -1;
     uint8_t *data_buf;
 
-    if (!v) return -1;
+    if (!node || !node->fs_data || !buffer)
+        return -1;
+
+    v = (struct ixfs_vnode *)node->fs_data;
+    vol = v->vol;
+    if (!vol)
+        return -1;
+
+    if (vol->read_only) return -1;
+    if (size == 0) return 0;
+
+    /* VFS offsets are 32-bit. Reject a request crossing the addressable end
+     * so the offset + bytes_written arithmetic below cannot wrap (a wrapped
+     * inline end previously passed the <= IXFS_INLINE_MAX test and wrote
+     * past the inline storage). */
+    if ((uint64_t)offset + size > 0xFFFFFFFFull)
+        return -1;
 
     /* Inline path: data fits entirely within the 48-byte extent area */
     if (v->inode.i_extent_flags & IXFS_INLINE) {
-        uint32_t end = offset + size;
+        uint64_t end = (uint64_t)offset + size;
 
         if (end <= IXFS_INLINE_MAX) {
             /* Still fits inline -- write directly to i_extents[] */
             uint8_t *dst = (uint8_t *)v->inode.i_extents;
             uint32_t i;
+
+            /* Zero a gap created by writing past the current inline size, so
+             * the following read cannot expose stale bytes. */
+            for (i = (uint32_t)v->inode.i_size; i < offset; i++)
+                dst[i] = 0;
             for (i = 0; i < size; i++)
                 dst[offset + i] = buffer[i];
             if (end > v->inode.i_size)
@@ -126,78 +161,73 @@ static int ixfs_file_write(struct vfs_node *node, uint32_t offset,
             return (int)size;
         }
 
-        /* Promotion: data exceeds 48 bytes -- move to extent-based.
-         * 1. Save current inline data
-         * 2. Clear inline flag and extent area
-         * 3. Allocate a block, write old data + first block of new data
-         * 4. Fall through to the normal write loop for the rest */
+        /* Promotion: move the inline bytes into a real block WITHOUT writing
+         * any of this request's data. The generic loop below handles the
+         * write at its true offset, which may lie beyond block 0. The old
+         * code copied request data at 'data_buf[offset + i]', which
+         * underflowed first_chunk and wrote out of bounds for offset >=
+         * IXFS_BLOCK_SIZE. */
         {
             uint8_t saved[IXFS_INLINE_MAX];
-            uint32_t old_size = v->inode.i_size;
+            uint32_t old_size = (uint32_t)v->inode.i_size;
+            uint8_t old_flags = v->inode.i_extent_flags;
+            uint32_t old_extent_count = v->inode.i_extent_count;
+            uint32_t old_blocks = v->inode.i_blocks;
             uint32_t disk_block;
             uint32_t i;
-            uint32_t first_chunk;
 
-            /* Save existing inline data */
-            {
-                uint8_t *src = (uint8_t *)v->inode.i_extents;
-                for (i = 0; i < IXFS_INLINE_MAX; i++)
-                    saved[i] = (i < old_size) ? src[i] : 0;
-            }
+            if (old_size > IXFS_INLINE_MAX)
+                old_size = IXFS_INLINE_MAX;   /* inline data is bounded by layout */
+            for (i = 0; i < IXFS_INLINE_MAX; i++)
+                saved[i] = (i < old_size)
+                         ? ((const uint8_t *)v->inode.i_extents)[i] : 0;
 
-            /* Clear inline state */
             v->inode.i_extent_flags &= (uint8_t)~IXFS_INLINE;
             v->inode.i_extent_count = 0;
             v->inode.i_size = 0;
             v->inode.i_blocks = 0;
-            {
-                uint8_t *p = (uint8_t *)v->inode.i_extents;
-                for (i = 0; i < IXFS_INLINE_MAX; i++)
-                    p[i] = 0;
-            }
+            for (i = 0; i < IXFS_INLINE_MAX; i++)
+                ((uint8_t *)v->inode.i_extents)[i] = 0;
 
-            /* Allocate first block */
             disk_block = ixfs_add_block_to_extent(vol, &v->inode);
-            if (disk_block == 0) return -1;
+            if (disk_block == 0)
+                goto promotion_fail;
 
-            /* Build the first block: old inline data + new data (capped) */
             data_buf = (uint8_t *)kmalloc(IXFS_BLOCK_SIZE);
-            if (!data_buf) return -1;
+            if (!data_buf) {
+                ixfs_free_block(vol, disk_block);
+                goto promotion_fail;
+            }
             for (i = 0; i < IXFS_BLOCK_SIZE; i++)
                 data_buf[i] = 0;
-
-            /* Copy old inline data into block */
             for (i = 0; i < old_size; i++)
                 data_buf[i] = saved[i];
-
-            /* Copy first chunk of new data (only up to block boundary) */
-            first_chunk = IXFS_BLOCK_SIZE - offset;
-            if (first_chunk > size)
-                first_chunk = size;
-            for (i = 0; i < first_chunk; i++)
-                data_buf[offset + i] = buffer[i];
-
-            ixfs_write_block(vol, disk_block, data_buf);
+            if (ixfs_write_block(vol, disk_block, data_buf) != 0) {
+                kfree(data_buf);
+                ixfs_free_block(vol, disk_block);
+                goto promotion_fail;
+            }
             kfree(data_buf);
 
-            bytes_written = first_chunk;
-            v->inode.i_size = (offset + first_chunk > old_size)
-                            ? offset + first_chunk : old_size;
-            v->node.size = v->inode.i_size;
+            v->inode.i_size = old_size;
+            v->node.size = old_size;
 
-            /* If the entire write fit in the first block, we're done */
-            if (bytes_written >= size) {
-                v->inode.i_mtime = (uint32_t)uptime();
-                v->inode.i_atime = v->inode.i_mtime;
-                ixfs_txn_begin(vol);
-                ixfs_write_inode(vol, v->ino, &v->inode);
-                ixfs_flush_bitmap(vol);
-                ixfs_flush_superblock(vol);
-                ixfs_txn_commit(vol);
-                return (int)bytes_written;
-            }
+            /* Fall through to the generic loop at this request's offset. */
+            goto promotion_done;
 
-            /* Fall through to normal write loop for remaining data */
+promotion_fail:
+            /* Restore the inline representation: nothing was persisted yet,
+             * and the on-disk inode still describes inline data. */
+            v->inode.i_extent_flags = old_flags;
+            v->inode.i_extent_count = old_extent_count;
+            v->inode.i_size = old_size;
+            v->inode.i_blocks = old_blocks;
+            for (i = 0; i < IXFS_INLINE_MAX; i++)
+                ((uint8_t *)v->inode.i_extents)[i] = saved[i];
+            return -1;
+
+promotion_done:
+            ;
         }
     }
 
@@ -258,8 +288,8 @@ static int ixfs_file_write(struct vfs_node *node, uint32_t offset,
     }
 
     /* Update inode size and timestamps */
-    if (offset + bytes_written > v->inode.i_size)
-        v->inode.i_size = offset + bytes_written;
+    if ((uint64_t)offset + bytes_written > v->inode.i_size)
+        v->inode.i_size = (uint64_t)offset + bytes_written;
 
     v->inode.i_mtime = (uint32_t)uptime();
     v->inode.i_atime = v->inode.i_mtime;
@@ -850,7 +880,6 @@ static int ixfs_vfs_truncate(struct vfs_node *node, uint64_t new_size)
 {
     struct ixfs_vnode *v;
     struct ixfs_volume *vol;
-    uint32_t vi;
 
     if (!node || !node->fs_data)
         return -1;
@@ -860,15 +889,10 @@ static int ixfs_vfs_truncate(struct vfs_node *node, uint64_t new_size)
         return -1;
 
     v = (struct ixfs_vnode *)node->fs_data;
-
-    /* Find the volume */
-    vol = (struct ixfs_volume *)0;
-    for (vi = 0; volumes && vi < IXFS_MAX_VOLUMES; vi++) {
-        if (volumes[vi].in_use) {
-            vol = &volumes[vi];
-            break;
-        }
-    }
+    /* Use the volume that OWNS this inode. Picking the first in-use volume
+     * freed extents on the wrong filesystem whenever a second IXFS volume
+     * was mounted. */
+    vol = v->vol;
     if (!vol)
         return -1;
 
@@ -877,11 +901,18 @@ static int ixfs_vfs_truncate(struct vfs_node *node, uint64_t new_size)
         ixfs_free_all_extents(vol, &v->inode);
         v->inode.i_size = 0;
     } else if (new_size < v->inode.i_size) {
-        /* Partial truncate: free trailing blocks */
-        uint32_t new_blocks = ((uint32_t)new_size + IXFS_BLOCK_SIZE - 1)
-                            / IXFS_BLOCK_SIZE;
+        /* Partial truncate: free trailing blocks. Compute in 64-bit: the
+         * uint32_t cast wrapped for files larger than 4 GiB, freeing the
+         * wrong ranges and recording a bogus i_blocks. */
+        uint64_t nb = new_size / IXFS_BLOCK_SIZE
+                    + ((new_size % IXFS_BLOCK_SIZE) ? 1u : 0u);
+        uint32_t new_blocks;
         uint32_t old_blocks = v->inode.i_blocks;
         uint32_t blk;
+
+        if (nb > 0xFFFFFFFFull)
+            return -1;
+        new_blocks = (uint32_t)nb;
 
         /* Free blocks beyond new_blocks */
         for (blk = new_blocks; blk < old_blocks; blk++) {
