@@ -203,7 +203,6 @@ static NTSTATUS sys_readfile(uint64_t name_ptr, uint64_t buf_ptr,
     struct task *t = task_current();
     struct vfs_node *file;
     char resolved[VFS_MAX_PATH];
-    uint64_t to_read;
     int opened = 0;
 
     if (!root || !name || !buf || buf_size == 0)
