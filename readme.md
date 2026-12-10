@@ -33,3 +33,5 @@ Everything is written from the ground up: a custom UEFI bootloader, a 64-bit SMP
 ## License
 
 [Add your license here]
+
+-miraje
