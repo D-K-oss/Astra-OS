@@ -56,7 +56,7 @@
  * disagreement. A kernel-side renumber that slipped through review
  * but skipped this generator surfaces at process start, not at the
  * first syscall with corrupted semantics. */
-#define IMPOSSIBLE_OS_ABI_HASH   0x6F6549B8F2721AD2ULL
+#define IMPOSSIBLE_OS_ABI_HASH   0x1F4B2AC476B3B3ADULL
 
 #endif /* IMPOSSIBLE_OS_ABI_CONTRACT_H */
 
@@ -104,26 +104,15 @@
 #define SYS_FAULT_INJECT         44
 #define SYS_WRITEHANDLE          45
 #define SYS_UNMAPVIEW            46
-#define SYS_MPROTECT             47
 #define SYS_TEST_REPORT          48
-#define SYS_ABI_HANDSHAKE        49
-#define SYS_PROT_NONE            0x01
-#define SYS_PROT_READ            0x02
-#define SYS_PROT_WRITE           0x04
-#define SYS_PROT_EXEC            0x10
-#define SYS_PROT_EXEC_READ       0x20
-#define SYS_PROT_EXEC_READWRITE  0x40
-#define SYS_PROT_NOCACHE         0x200
-#define SYS_PROT_WRITECOMBINE    0x400
+#define SYS_ABI_HANDSHAKE        47
 #define FAULT_KMALLOC_NEXT       1
 #define FAULT_KMALLOC_COUNTDOWN  2
 #define FAULT_PMM_NEXT           3
 #define FAULT_VMM_MAP_NEXT       4
-#define FAULT_VMM_MAP_COUNTDOWN  5
-#define FAULT_VMM_UNMAP_NEXT     6
-#define FAULT_VMM_UNMAP_COUNTDOWN 7
-#define FAULT_PAGE_FAULT_NEXT    8
-#define FAULT_PAGE_FAULT_COUNTDOWN 9
+#define FAULT_COPY_USER_NEXT     5
+#define FAULT_CLEAR_ALL          6
+#define FAULT_PMM_COUNTDOWN      7
 #define FAULT_KMALLOC_SITE       8
 #define FAULT_PMM_SITE           9
 #define FAULT_SITE_QUERY         10
@@ -135,60 +124,75 @@
 #define FAULT_SITE_PEB_FRAMES    3
 #define FAULT_SITE_FORK_CHILD_PML4 4
 #define FAULT_SITE_MAX           4
+#define SYS_NT_WRITE             0x0013
+#define SYS_NT_READ              0x0012
+#define SYS_NT_EXIT              0x0033
+#define SYS_NT_YIELD             0x0044
+#define SYS_NT_WAITPID           0x0006
+#define SYS_NT_READDIR           0x0017
+#define SYS_NT_GETPROCS          0x00D0
+#define SYS_NT_SHUTDOWN          0x00D7
+#define SYS_NT_PIPE              0x001B
+#define SYS_NT_SHMEM_CREATE      0x005C
+#define SYS_NT_SHMEM_MAP         0x005E
+#define SYS_NT_CLOSE             0x0000
 
 /* ---- INT 0x80 argument counts (ARGC_SYS_*), read from syscall_handler() -------------- */
+#define ARGC_SYS_ABI_HANDSHAKE       0
+#define ARGC_SYS_CLOSEHANDLE         1
+#define ARGC_SYS_EXEC                3
 #define ARGC_SYS_EXIT                1
-#define ARGC_SYS_MPROTECT            3
+#define ARGC_SYS_FAULT_INJECT        2
+#define ARGC_SYS_FORK                0
+#define ARGC_SYS_GENCONSOLECTRL      2
+#define ARGC_SYS_GETPGID             1
+#define ARGC_SYS_GETPGRP             0
+#define ARGC_SYS_GETPID              0
+#define ARGC_SYS_GETPROCS            2
+#define ARGC_SYS_GETSID              1
+#define ARGC_SYS_KILL                1
+#define ARGC_SYS_LOG                 3
+#define ARGC_SYS_NETINFO             2
+#define ARGC_SYS_OPENDIROBJ          2
+#define ARGC_SYS_OPENFILE            2
+#define ARGC_SYS_PING                2
+#define ARGC_SYS_PIPE                1
+#define ARGC_SYS_QUERYDIROBJ         3
 #define ARGC_SYS_READ                3
+#define ARGC_SYS_READDIR             3
 #define ARGC_SYS_READFILE            3
+#define ARGC_SYS_READHANDLE          3
+#define ARGC_SYS_REBOOT              0
+#define ARGC_SYS_SETPGID             2
+#define ARGC_SYS_SETSID              0
+#define ARGC_SYS_SHMEM_CREATE        2
+#define ARGC_SYS_SHMEM_MAP           1
+#define ARGC_SYS_SHUTDOWN            0
+#define ARGC_SYS_SIGNAL              2
+#define ARGC_SYS_TCGETPGRP           0
+#define ARGC_SYS_TCSETPGRP           1
+#define ARGC_SYS_TEST_REPORT         3
+#define ARGC_SYS_UNMAPVIEW           1
+#define ARGC_SYS_UPTIME              0
+#define ARGC_SYS_WAITPID             1
 #define ARGC_SYS_WRITE               3
+#define ARGC_SYS_WRITEHANDLE         3
+#define ARGC_SYS_YIELD               0
 /* No INT 0x80 case, so no count ("none" in the fingerprint):
- *   SYS_ABI_HANDSHAKE
- *   SYS_CLOSEHANDLE
- *   SYS_EXEC
- *   SYS_FAULT_INJECT
- *   SYS_FORK
- *   SYS_GENCONSOLECTRL
- *   SYS_GETPGID
- *   SYS_GETPGRP
- *   SYS_GETPID
- *   SYS_GETPROCS
- *   SYS_GETSID
- *   SYS_KILL
- *   SYS_LOG
  *   SYS_MMAP
  *   SYS_MUNMAP
- *   SYS_NETINFO
- *   SYS_OPENDIROBJ
- *   SYS_OPENFILE
- *   SYS_PING
- *   SYS_PIPE
- *   SYS_PROT_EXEC
- *   SYS_PROT_EXEC_READ
- *   SYS_PROT_EXEC_READWRITE
- *   SYS_PROT_NOCACHE
- *   SYS_PROT_NONE
- *   SYS_PROT_READ
- *   SYS_PROT_WRITE
- *   SYS_PROT_WRITECOMBINE
- *   SYS_QUERYDIROBJ
- *   SYS_READDIR
- *   SYS_READHANDLE
- *   SYS_REBOOT
- *   SYS_SETPGID
- *   SYS_SETSID
- *   SYS_SHMEM_CREATE
- *   SYS_SHMEM_MAP
- *   SYS_SHUTDOWN
- *   SYS_SIGNAL
- *   SYS_TCGETPGRP
- *   SYS_TCSETPGRP
- *   SYS_TEST_REPORT
- *   SYS_UNMAPVIEW
- *   SYS_UPTIME
- *   SYS_WAITPID
- *   SYS_WRITEHANDLE
- *   SYS_YIELD
+ *   SYS_NT_CLOSE
+ *   SYS_NT_EXIT
+ *   SYS_NT_GETPROCS
+ *   SYS_NT_PIPE
+ *   SYS_NT_READ
+ *   SYS_NT_READDIR
+ *   SYS_NT_SHMEM_CREATE
+ *   SYS_NT_SHMEM_MAP
+ *   SYS_NT_SHUTDOWN
+ *   SYS_NT_WAITPID
+ *   SYS_NT_WRITE
+ *   SYS_NT_YIELD
  */
 
 /* ---- SSDT service numbers (SSDT_*) -- fastpath probe --------------------------------------------------------- */

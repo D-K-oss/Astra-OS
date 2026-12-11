@@ -67,17 +67,6 @@ static int parse_drive(const char *path, const char **rest)
 
 /* --- Internal: string helpers --- */
 
-static int str_eq(const char *a, const char *b)
-{
-    while (*a && *b) {
-        if (*a != *b)
-            return 0;
-        a++;
-        b++;
-    }
-    return *a == *b;
-}
-
 static void str_copy(char *dst, const char *src, uint32_t max)
 {
     uint32_t i;
@@ -677,10 +666,10 @@ struct vfs_dirent *vfs_readdir(struct vfs_node *dir_node, uint32_t index)
 struct vfs_node *vfs_finddir(struct vfs_node *dir_node, const char *name)
 {
     if (!dir_node || !(dir_node->type & VFS_DIRECTORY))
-        return (struct vfs_dirent *)0;
+        return (struct vfs_node *)0;
 
     if (!dir_node->ops || !dir_node->ops->finddir)
-        return (struct vfs_dirent *)0;
+        return (struct vfs_node *)0;
 
     return dir_node->ops->finddir(dir_node, name);
 }

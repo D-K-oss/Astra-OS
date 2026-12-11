@@ -101,7 +101,11 @@ typedef enum {
     BOOT_STAGE_DEFERRED_NET    = 69,  /* Deferred Network */
     BOOT_STAGE_DEFERRED_INPUT  = 70,  /* Deferred Input */
 
-    BOOT_STAGE_COUNT           = 71,
+    BOOT_STAGE_TIMER           = 71,  /* System Timer / PIT kickoff */
+    BOOT_STAGE_CPU_AUDIT       = 72,  /* Per-CPU audit after SMP bringup */
+    BOOT_STAGE_SYS_SVC         = 73,  /* System services registry/callbacks */
+
+    BOOT_STAGE_COUNT           = 74,
 } boot_stage_t;
 
 /* ---- History entry ------------------------------------------------------ */

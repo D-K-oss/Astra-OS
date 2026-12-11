@@ -29,6 +29,7 @@
 #include "kernel/tpm_attest_report.h"   /* Phase-0 handoff snapshot for attestation */
 #include "kernel/boot_init.h"
 #include "kernel/boot_progress.h"
+#include "kernel/boot_splash.h"
 #include "kernel/boot_halt.h"
 #include "kernel/config.h"
 #include "kernel/cpu_security.h"

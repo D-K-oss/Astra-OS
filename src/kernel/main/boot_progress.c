@@ -106,6 +106,10 @@ static const stage_meta_t s_meta[BOOT_STAGE_COUNT] = {
     [BOOT_STAGE_DEFERRED]        = { 3, POST16_DEFERRED,       100, "DEFERRED"        },
     [BOOT_STAGE_DEFERRED_NET]    = { 3, POST16_DEFERRED_NET,   100, "DEFERRED_NET"    },
     [BOOT_STAGE_DEFERRED_INPUT]  = { 3, POST16_DEFERRED_INPUT, 100, "DEFERRED_INPUT"  },
+
+    [BOOT_STAGE_TIMER]           = { 1, POST16_TIMER,           67, "TIMER"           },
+    [BOOT_STAGE_CPU_AUDIT]       = { 2, POST16_SMP,             93, "CPU_AUDIT"       },
+    [BOOT_STAGE_SYS_SVC]         = { 2, POST16_EX,              96, "SYS_SVC"         },
 };
 
 /* ---- Stage history (cap BOOT_STAGE_HISTORY_MAX, no wrap) ---------------- */

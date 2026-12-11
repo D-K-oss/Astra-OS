@@ -178,6 +178,7 @@ struct kernel_subsys_state {
 #define POST16_SERIAL_ADOPT_OK  0x001B
 #define POST16_KSTACK           0x001C  /* loader-owned kernel boot stack handoff */
 #define POST16_KSTACK_OK        0x001D
+#define POST16_BOOT_CFG         0x0004  /* boot.conf / cmdline parse */
 #define POST16_UEFI_RT          0x0012  /* UEFI runtime services init */
 #define POST16_UEFI_RT_OK       0x0013
 #define POST16_UEFI_VARS        0x0014  /* UEFI variable enumeration */
@@ -212,6 +213,9 @@ struct kernel_subsys_state {
 #define POST16_GDT_OK           0x1001
 #define POST16_IDT              0x1010
 #define POST16_IDT_OK           0x1011
+#define POST16_XSAVE_ENABLED    0x1012  /* XSAVE/XCR0 finalized */
+#define POST16_PCID_ENABLED     0x1013  /* CR4.PCIDE active */
+#define POST16_CR_PINNED        0x1014  /* CR0/CR4 safety bits pinned */
 #define POST16_ACPI             0x1020
 #define POST16_ACPI_OK          0x1021
 #define POST16_LAPIC            0x1030
