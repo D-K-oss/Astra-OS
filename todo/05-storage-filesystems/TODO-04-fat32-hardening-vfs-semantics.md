@@ -272,6 +272,8 @@ Implement `FILE_FLAG_DELETE_ON_CLOSE`: mark the inode for deletion when the hand
 - [x] Existing handles continue to work until close; only new openers are rejected
 - [x] Commit: `"fs: delete-on-close -- VFS_O_DELETE_ON_CLOSE flag, STATUS_DELETE_PENDING, last-close unlink"`
 
+> **Implementation note (2026-12-12):** FAT32 rebuilds its directory-node cache on later directory walks, and neither FAT32 nor IXFS keeps a stable parent link, so NT `FILE_DELETE_ON_CLOSE` cannot trust `vfs_node.delete_on_close` to survive to last close. The OB layer keys the pending set by canonical path (`ob_file_mark_delete_pending`) and unlinks by path on last close; renaming a pending name, or setting the disposition through a handle whose path went stale after a rename, is refused fail-closed (`STATUS_ACCESS_DENIED`).
+
 ---
 
 ## 10. Byte-Range Locks
@@ -559,7 +561,7 @@ From the TODO-10 §26 docs pass (2026-09-30), measured on the image the smoke te
 - [ ] fsck: `chkdsk D: /fat32` on clean volume → `0 errors`; inject cross-link → reports cross-link; `/fix` → resolves
 - [ ] Case-insensitive: `vfs_open("c:\\impossible\\system32\\cmd.exe")` returns same node as `vfs_open("C:\\Impossible\\System32\\cmd.exe")`
 - [ ] Share-mode: open file with `WRITE, no-share`; second open with `READ` → `STATUS_SHARING_VIOLATION`; after close, second open succeeds
-- [ ] Delete-on-close: open with `DELETE_ON_CLOSE`; second open returns `STATUS_DELETE_PENDING`; close first handle → file deleted; verify directory no longer contains entry
+- [x] Delete-on-close: open with `DELETE_ON_CLOSE`; second open returns `STATUS_DELETE_PENDING`; close first handle → file deleted; verify directory no longer contains entry
 - [ ] Byte-range lock: lock bytes 0–1023 exclusive; second lock on bytes 512–1535 → `STATUS_FILE_LOCK_CONFLICT`; unlock → second lock succeeds
 - [ ] Feature stubs: `FindFirstStreamW` returns only `::$DATA`; `GetFileSecurity` returns Everyone:Full-Control SD; `FSCTL_GET_REPARSE_POINT` → `STATUS_NOT_A_REPARSE_POINT`
 - [ ] Commit: `"fs: FAT32 hardening + VFS Win32 semantics -- BPB, LFN, fsck, case-fold, share-mode, locks, stubs"`

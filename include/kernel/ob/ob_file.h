@@ -52,6 +52,19 @@ void ob_file_type_init(void);
 HANDLE ob_create_file_handle(const char *path, uint32_t access);
 
 /*
+ * Deferred delete-on-close registry (NT FILE_DELETE_ON_CLOSE /
+ * FileDispositionInformation). The pending set is keyed by canonical path and
+ * survives VFS directory-cache rebuilds; the last close of the file performs
+ * a path-based vfs_unlink().
+ *
+ * ob_file_mark_delete_pending returns 0 on success (already marked is
+ * success), -1 on invalid input or a full table.
+ */
+int  ob_file_mark_delete_pending(const char *path);
+void ob_file_clear_delete_pending(const char *path);
+int  ob_file_delete_pending(const char *path);
+
+/*
  * ob_file_read -- read from a file handle, advancing the file offset.
  *
  * Returns bytes read, or -1 on error (bad handle, type mismatch, etc.).

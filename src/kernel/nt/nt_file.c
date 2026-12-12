@@ -178,7 +178,7 @@ static NTSTATUS NtQueryInformationFile_handler(
         si->AllocationSize = (st.size + 4095) & ~(uint64_t)4095;
         si->EndOfFile = st.size;
         si->NumberOfLinks = 1;
-        si->DeletePending = fo->vfs_node->delete_on_close;
+        si->DeletePending = ob_file_delete_pending(fo->path);
         si->Directory = (st.type == VFS_DIRECTORY) ? 1 : 0;
         si->_pad = 0;
         if (iosb) {
@@ -381,7 +381,25 @@ static NTSTATUS NtSetInformationFile_handler(
         if (length < sizeof(FILE_DISPOSITION_INFORMATION))
             return STATUS_BUFFER_TOO_SMALL;
         di = (FILE_DISPOSITION_INFORMATION *)info;
-        node->delete_on_close = di->DeleteFile ? 1 : 0;
+        if (!fo->path)
+            return STATUS_INVALID_PARAMETER;
+        if (di->DeleteFile && fo->path_stale) {
+            /* A prior rename through this handle left fo->path naming the old
+             * file. The OB pending registry is path-keyed and the deferred
+             * unlink runs on fo->path at close, so accepting the request would
+             * silently drop the delete. Fail closed; reopening by the new name
+             * restores the ability to mark it. */
+            return STATUS_ACCESS_DENIED;
+        }
+        if (di->DeleteFile) {
+            /* Path-keyed pending marker: open/delete attempts report
+             * STATUS_DELETE_PENDING and the last close unlinks by path
+             * (ob_file_close_body), surviving FAT32 cache rebuilds. */
+            if (ob_file_mark_delete_pending(fo->path) != 0)
+                return STATUS_INSUFFICIENT_RESOURCES;
+        } else {
+            ob_file_clear_delete_pending(fo->path);
+        }
         if (iosb) {
             iosb->Status = STATUS_SUCCESS;
             iosb->Information = 0;
@@ -441,6 +459,13 @@ static NTSTATUS NtSetInformationFile_handler(
                                 sizeof(ascii_name), (uint32_t *)0);
         if (rns != STATUS_SUCCESS)
             return rns;
+        /* Delete-on-close is tracked by canonical path in the OB registry; a
+         * rename would leave the deferred unlink pointing at the old name and
+         * silently keep the file. Refuse while the name is pending -- the
+         * caller can clear the disposition first -- so the delete guarantee is
+         * never dropped. */
+        if (fo->path && ob_file_delete_pending(fo->path))
+            return STATUS_ACCESS_DENIED;
         /* Unveil the DESTINATION, not just the (already-open) source: a rename
          * to a sibling name would otherwise escape a file-granularity unveil.
          * Rename is same-parent-dir, so dest = dirname(source) + '\' + newname. */
@@ -563,6 +588,12 @@ static NTSTATUS NtDeleteFile_handler(
         if (pr != STATUS_SUCCESS)
             return pr;
     }
+
+    /* A delete-pending name is still held by open handles: the correct NT
+     * status is STATUS_DELETE_PENDING, not OBJECT_NAME_NOT_FOUND. Check
+     * before vfs_unlink (which rejects open files as still-in-use). */
+    if (ob_file_delete_pending(resolved))
+        return STATUS_DELETE_PENDING;
 
     ret = vfs_unlink(resolved);
     return (ret == 0) ? STATUS_SUCCESS : STATUS_OBJECT_NAME_NOT_FOUND;

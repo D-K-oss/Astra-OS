@@ -11,26 +11,189 @@
 #include "kernel/sched/task.h"
 #include "kernel/klog.h"
 #include "kernel/mm/heap.h"   /* kmalloc / kfree for FILE_OBJECT.path */
+#include "kernel/sched/spinlock.h"
+
+/* --- Deferred delete-on-close registry ----------------------------------
+ * NT delete-on-close is a property of the FILE NAME, not of the transient
+ * VFS node. FAT32 rebuilds its per-volume directory cache (and resets the
+ * node fields) whenever another directory is walked, and neither FAT32 nor
+ * IXFS finddir maintains a stable parent pointer -- so node->delete_on_close
+ * cannot be trusted to survive from open to last close. The canonical path
+ * stored on the FILE_OBJECT is stable, so the pending set lives here and the
+ * deferred unlink is path-based.
+ *
+ * s_pending_lock guards the slot table. Path copies are allocated before the
+ * lock is taken and freed after it is dropped, so the critical sections never
+ * allocate. The deferred unlink runs outside the lock: it takes filesystem
+ * volume locks and must not nest inside this one.
+ */
+#define OB_MAX_PENDING_DELETES 16
+static char *s_pending_deletes[OB_MAX_PENDING_DELETES];
+static DEFINE_SPINLOCK(s_pending_lock);
+
+/* Case-insensitive ASCII compare with '/' folded to '\\', matching the
+ * Win32/FAT32 path identity used by the VFS. */
+static int ob_path_equal(const char *a, const char *b)
+{
+    if (!a || !b)
+        return 0;
+    while (*a && *b) {
+        char ca = *a;
+        char cb = *b;
+        if (ca >= 'a' && ca <= 'z')
+            ca = (char)(ca - 32);
+        if (cb >= 'a' && cb <= 'z')
+            cb = (char)(cb - 32);
+        if (ca == '/')
+            ca = '\\';
+        if (cb == '/')
+            cb = '\\';
+        if (ca != cb)
+            return 0;
+        a++;
+        b++;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+/* Mark a path delete-pending. Returns 0 on success (already-marked is
+ * success), -1 on invalid input or a full table. */
+int ob_file_mark_delete_pending(const char *path)
+{
+    uint64_t irqf;
+    uint32_t i;
+    uint32_t len;
+    char *copy;
+
+    if (!path || !path[0])
+        return -1;
+
+    len = 0;
+    while (path[len])
+        len++;
+    if (len >= VFS_MAX_PATH)
+        return -1;
+
+    /* Allocate before taking the lock: the critical section must not call
+     * into the heap. */
+    copy = (char *)kmalloc(len + 1);
+    if (!copy)
+        return -1;
+    for (i = 0; i < len; i++)
+        copy[i] = path[i];
+    copy[len] = '\0';
+
+    spin_lock_irqsave(&s_pending_lock, &irqf);
+    for (i = 0; i < OB_MAX_PENDING_DELETES; i++) {
+        if (s_pending_deletes[i] && ob_path_equal(s_pending_deletes[i], path)) {
+            spin_unlock_irqrestore(&s_pending_lock, irqf);
+            kfree(copy);
+            return 0;
+        }
+    }
+    for (i = 0; i < OB_MAX_PENDING_DELETES; i++) {
+        if (!s_pending_deletes[i])
+            break;
+    }
+    if (i == OB_MAX_PENDING_DELETES) {
+        spin_unlock_irqrestore(&s_pending_lock, irqf);
+        kfree(copy);
+        return -1;
+    }
+    s_pending_deletes[i] = copy;
+    spin_unlock_irqrestore(&s_pending_lock, irqf);
+    return 0;
+}
+
+/* Clear the pending marker for `path` (no-op when absent). */
+void ob_file_clear_delete_pending(const char *path)
+{
+    uint64_t irqf;
+    char *dead;
+    uint32_t i;
+
+    if (!path)
+        return;
+
+    spin_lock_irqsave(&s_pending_lock, &irqf);
+    dead = NULL;
+    for (i = 0; i < OB_MAX_PENDING_DELETES; i++) {
+        if (s_pending_deletes[i] && ob_path_equal(s_pending_deletes[i], path)) {
+            dead = s_pending_deletes[i];
+            s_pending_deletes[i] = NULL;
+            break;
+        }
+    }
+    spin_unlock_irqrestore(&s_pending_lock, irqf);
+
+    /* Free outside the lock so the heap never runs under IRQs-off. */
+    if (dead)
+        kfree(dead);
+}
+
+/* 1 when `path` is marked delete-pending, 0 otherwise. */
+int ob_file_delete_pending(const char *path)
+{
+    uint64_t irqf;
+    uint32_t i;
+    int found = 0;
+
+    if (!path)
+        return 0;
+
+    spin_lock_irqsave(&s_pending_lock, &irqf);
+    for (i = 0; i < OB_MAX_PENDING_DELETES; i++) {
+        if (s_pending_deletes[i] && ob_path_equal(s_pending_deletes[i], path)) {
+            found = 1;
+            break;
+        }
+    }
+    spin_unlock_irqrestore(&s_pending_lock, irqf);
+    return found;
+}
 
 /* --- Callbacks ----------------------------------------------------------- */
 
 /*
+ * ob_file_close_body -- release the VFS node / pipe end and, when this was
+ * the last open of a delete-pending path, perform the deferred unlink by
+ * canonical path (independent of VFS node lifetime).
+ */
+static void ob_file_close_body(FILE_OBJECT *fo)
+{
+    if (fo->pipe_id >= 0) {
+        pipe_close(fo->pipe_id, fo->pipe_end);
+        fo->pipe_id = -1;
+    } else if (fo->vfs_node) {
+        struct vfs_node *node = fo->vfs_node;
+        int last_open = (node->ref_count <= 1);
+
+        vfs_close(node);
+        fo->vfs_node = NULL;
+
+        if (last_open && fo->path && ob_file_delete_pending(fo->path)) {
+            int rc = vfs_unlink(fo->path);
+            /* Clear even when the unlink fails: a pending name with no
+             * remaining handle can never be closed again, so keeping the
+             * marker would wedge every future open with DELETE_PENDING. */
+            ob_file_clear_delete_pending(fo->path);
+            if (rc != 0)
+                klog(LOG_WARN, "ob",
+                     "delete-on-close unlink failed: %s", fo->path);
+        }
+    }
+}
+
+/*
  * file_on_close -- called when the last handle to the file is closed.
- * Closes the underlying VFS node or pipe end.
+ * Closes the underlying VFS node or pipe end and completes delete-on-close.
  */
 static void file_on_close(void *body, uint32_t handle_count)
 {
     FILE_OBJECT *fo = (FILE_OBJECT *)body;
 
     (void)handle_count;
-
-    if (fo->pipe_id >= 0) {
-        pipe_close(fo->pipe_id, fo->pipe_end);
-        fo->pipe_id = -1;
-    } else if (fo->vfs_node) {
-        vfs_close(fo->vfs_node);
-        fo->vfs_node = NULL;
-    }
+    ob_file_close_body(fo);
 }
 
 /*
@@ -41,13 +204,7 @@ static void file_on_delete(void *body)
 {
     FILE_OBJECT *fo = (FILE_OBJECT *)body;
 
-    if (fo->pipe_id >= 0) {
-        pipe_close(fo->pipe_id, fo->pipe_end);
-        fo->pipe_id = -1;
-    } else if (fo->vfs_node) {
-        vfs_close(fo->vfs_node);
-        fo->vfs_node = NULL;
-    }
+    ob_file_close_body(fo);
     if (fo->path) {
         kfree(fo->path);
         fo->path = NULL;

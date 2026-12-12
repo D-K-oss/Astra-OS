@@ -205,12 +205,25 @@ static NTSTATUS NtCreateFile_handler(uint64_t a1, uint64_t a2, uint64_t a3,
             return pr;
     }
 
-    /* Check if file exists before open (for IOSB Information) */
+    /* The name of a delete-on-close file stays reserved until its last
+     * handle closes. EVERY open on it -- including a repeat with
+     * FILE_DELETE_ON_CLOSE -- must fail with STATUS_DELETE_PENDING. The OB
+     * registry is keyed by canonical path, so it stays correct even on FAT32
+     * where the VFS node state is reset by directory-cache rebuilds. */
+    if (ob_file_delete_pending(path)) {
+        if (iosb) {
+            iosb->Status = STATUS_DELETE_PENDING;
+            iosb->Information = 0;
+        }
+        return STATUS_DELETE_PENDING;
+    }
+
+    /* Check if file exists before open (for IOSB Information). Use stat,
+     * never a probe vfs_open: an open would fail on a sharing conflict or a
+     * delete-pending node and make an existing file look absent. */
     {
-        struct vfs_node *probe = vfs_open(path, VFS_O_READ);
-        existed = (probe != (struct vfs_node *)0);
-        if (probe)
-            vfs_close(probe);
+        struct vfs_stat probe_st;
+        existed = (vfs_stat(path, &probe_st) == 0);
     }
 
     /* FILE_CREATE requires file not to exist */
@@ -231,14 +244,36 @@ static NTSTATUS NtCreateFile_handler(uint64_t a1, uint64_t a2, uint64_t a3,
         return STATUS_OBJECT_NAME_NOT_FOUND;
     }
 
-    /* Use ob_create_file_handle for the open+wrap+handle allocation */
-    h = ob_create_file_handle(path, vfs_flags);
+    /* Use ob_create_file_handle for the open+wrap+handle allocation.
+     * VFS_O_DELETE_ON_CLOSE is NOT forwarded: on FAT32 the marker cannot
+     * survive a directory-cache rebuild, and vfs_close's node-parent unlink
+     * is unreliable. The OB path registry owns the deferred delete instead. */
+    h = ob_create_file_handle(path, vfs_flags & ~VFS_O_DELETE_ON_CLOSE);
     if (h == INVALID_HANDLE_VALUE) {
+        /* The path may have become delete-pending between the probe above
+         * and this open. Report that precisely; other VFS failures stay
+         * generic until vfs_open grows an errno out-parameter. */
+        NTSTATUS fail = ob_file_delete_pending(path)
+                        ? STATUS_DELETE_PENDING
+                        : STATUS_UNSUCCESSFUL;
         if (iosb) {
-            iosb->Status = STATUS_UNSUCCESSFUL;
+            iosb->Status = fail;
             iosb->Information = 0;
         }
-        return STATUS_UNSUCCESSFUL;
+        return fail;
+    }
+
+    /* FILE_DELETE_ON_CLOSE: register the name before returning the handle
+     * so every later open sees DELETE_PENDING. Roll the handle back if the
+     * registry is full rather than silently dropping the guarantee. */
+    if ((options & FILE_DELETE_ON_CLOSE) &&
+        ob_file_mark_delete_pending(path) != 0) {
+        (void)NtClose(&task_current()->handle_table, h);
+        if (iosb) {
+            iosb->Status = STATUS_INSUFFICIENT_RESOURCES;
+            iosb->Information = 0;
+        }
+        return STATUS_INSUFFICIENT_RESOURCES;
     }
 
     *out_handle = h;

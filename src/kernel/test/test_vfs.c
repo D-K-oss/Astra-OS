@@ -9,6 +9,15 @@
 #include "kernel/fs/mbr.h"
 #include "kernel/fs/gpt.h"
 #include "kernel/types.h"
+#include "libc/string.h"
+#include "kernel/nt/nt_types.h"
+#include "kernel/nt/nt_file.h"
+#include "kernel/nt/ntstatus.h"
+#include "kernel/nt/ssdt.h"
+#include "kernel/nt/service_numbers.h"
+#include "kernel/nt/zw.h"
+#include "kernel/ob/ob_file.h"
+#include "kernel/sched/task.h"
 
 /* Test: create, write, read, close a file */
 static void test_vfs_file_roundtrip(void)
@@ -292,6 +301,272 @@ static void test_vfs_rename_replace_flag_bit(void)
                 "REPLACE_EXISTING fits in low 16 bits");
 }
 
+/* ---- Delete-on-close (TODO-04 s9) ------------------------------------- */
+
+/* Generic VFS DELETE_ON_CLOSE: a second open is refused while the marked
+ * node is open, and closing the last handle unlinks the file. Runs on IXFS. */
+static void test_vfs_delete_on_close_ixfs(void)
+{
+    const char *path = "C:\\Impossible\\test_delclose_ixfs.tmp";
+
+    vfs_unlink(path);
+    TEST_ASSERT_EQ((uint64_t)(uint32_t)vfs_create(path, VFS_FILE), 0u,
+                   "create delete-on-close file");
+
+    struct vfs_node *f = vfs_open(path, VFS_O_WRITE | VFS_O_DELETE_ON_CLOSE);
+    TEST_ASSERT(f != NULL, "open with VFS_O_DELETE_ON_CLOSE succeeds");
+    if (!f) { vfs_unlink(path); return; }
+
+    TEST_ASSERT(vfs_open(path, VFS_O_READ) == NULL,
+                "second open on a pending node is refused");
+    TEST_ASSERT(vfs_open(path, VFS_O_DELETE_ON_CLOSE) == NULL,
+                "repeat DELETE_ON_CLOSE open is refused");
+
+    vfs_close(f);
+
+    struct vfs_stat st;
+    TEST_ASSERT(vfs_stat(path, &st) != 0,
+                "file is gone after the last delete-on-close handle");
+    vfs_unlink(path);
+}
+
+/* Build OBJECT_ATTRIBUTES over an ASCII path (ASCII-in-char convention used
+ * by the NT file handlers, see oa_extract_path and test_alpc). */
+static void vfs_test_oa(char *path, UNICODE_STRING *us,
+                        OBJECT_ATTRIBUTES *oa)
+{
+    uint32_t n = (uint32_t)strlen(path);
+
+    us->Length        = (uint16_t)n;
+    us->MaximumLength = (uint16_t)(n + 1);
+    us->_pad          = 0;
+    us->Buffer        = (uint16_t *)path;
+    InitializeObjectAttributes(oa, us, 0, (HANDLE)0, (void *)0);
+}
+
+/* Build OBJECT_ATTRIBUTES over a real UTF-16 path (the convention used by
+ * NtDeleteFile's nt_wname_to_ascii decoder, unlike oa_extract_path). */
+static void vfs_test_oa_wide(char *path, uint16_t *w, uint32_t wcap,
+                             UNICODE_STRING *us, OBJECT_ATTRIBUTES *oa)
+{
+    uint32_t n = 0;
+
+    while (path[n] && n + 1 < wcap) {
+        w[n] = (uint16_t)(uint8_t)path[n];
+        n++;
+    }
+    w[n] = 0;
+    us->Length        = (uint16_t)(n * 2);
+    us->MaximumLength = (uint16_t)((n + 1) * 2);
+    us->_pad          = 0;
+    us->Buffer        = w;
+    InitializeObjectAttributes(oa, us, 0, (HANDLE)0, (void *)0);
+}
+
+/* NT end-to-end: NtCreateFile(FILE_DELETE_ON_CLOSE) -> any subsequent open
+ * (including one repeating DELETE_ON_CLOSE) and NtDeleteFile report
+ * STATUS_DELETE_PENDING; NtClose of the last handle deletes the file. */
+static void test_nt_delete_pending_status(void)
+{
+    char path[] = "C:\\Impossible\\test_nt_delclose.tmp";
+    uint16_t wpath[VFS_MAX_PATH];
+    UNICODE_STRING us;
+    UNICODE_STRING wus;
+    OBJECT_ATTRIBUTES oa;
+    OBJECT_ATTRIBUTES woa;
+    IO_STATUS_BLOCK iosb;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    HANDLE h2 = INVALID_HANDLE_VALUE;
+    NTSTATUS st;
+    uint64_t delopt = (uint64_t)((uint32_t)FILE_DELETE_ON_CLOSE << 16);
+
+    vfs_unlink(path);
+    TEST_ASSERT_EQ((uint64_t)(uint32_t)vfs_create(path, VFS_FILE), 0u,
+                   "create NT delete-on-close file");
+    vfs_test_oa(path, &us, &oa);
+    vfs_test_oa_wide(path, wpath, VFS_MAX_PATH, &wus, &woa);
+
+    st = ssdt_dispatch(SSDT_NtCreateFile, (uint64_t)&h,
+                       (uint64_t)GENERIC_WRITE, (uint64_t)&oa,
+                       (uint64_t)&iosb, (uint64_t)FILE_OPEN, delopt);
+    TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_SUCCESS,
+                   "NtCreateFile(FILE_DELETE_ON_CLOSE) succeeds");
+    TEST_ASSERT(h != INVALID_HANDLE_VALUE,
+                "delete-on-close handle is valid");
+
+    /* Second open, without the flag. */
+    st = ssdt_dispatch(SSDT_NtCreateFile, (uint64_t)&h2,
+                       (uint64_t)GENERIC_READ, (uint64_t)&oa,
+                       (uint64_t)&iosb, (uint64_t)FILE_OPEN, 0);
+    TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_DELETE_PENDING,
+                   "second NtCreateFile returns STATUS_DELETE_PENDING");
+    TEST_ASSERT_EQ((uint32_t)iosb.Status, (uint32_t)STATUS_DELETE_PENDING,
+                   "IOSB also carries STATUS_DELETE_PENDING");
+    TEST_ASSERT(h2 == INVALID_HANDLE_VALUE,
+                "rejected open does not return a handle");
+
+    /* Repeat with DELETE_ON_CLOSE must not extend the lifetime either. */
+    st = ssdt_dispatch(SSDT_NtCreateFile, (uint64_t)&h2,
+                       (uint64_t)GENERIC_WRITE, (uint64_t)&oa,
+                       (uint64_t)&iosb, (uint64_t)FILE_OPEN, delopt);
+    TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_DELETE_PENDING,
+                   "repeat DELETE_ON_CLOSE open returns DELETE_PENDING");
+
+    /* NtDeleteFile on the pending name is not a NOT_FOUND. */
+    st = ssdt_dispatch(SSDT_NtDeleteFile, (uint64_t)&woa, 0, 0, 0, 0, 0);
+    TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_DELETE_PENDING,
+                   "NtDeleteFile on a pending name returns DELETE_PENDING");
+
+    /* Renaming a pending file would move the name out from under the
+     * path-keyed registry; refuse instead of silently dropping the deferred
+     * unlink. */
+    {
+        FILE_RENAME_INFORMATION ri;
+        const char *newname = "test_nt_delclose_ren.tmp";
+        uint32_t nn = (uint32_t)strlen(newname);
+        uint32_t k;
+
+        memset(&ri, 0, sizeof(ri));
+        ri.FileNameLength = nn * 2;
+        for (k = 0; k < nn; k++)
+            ri.FileName[k] = (uint16_t)(uint8_t)newname[k];
+        st = ssdt_dispatch(SSDT_NtSetInformationFile, (uint64_t)h,
+                           (uint64_t)&iosb, (uint64_t)&ri,
+                           (uint64_t)(20 + nn * 2),
+                           (uint64_t)FileRenameInformation, 0);
+        TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_ACCESS_DENIED,
+                       "rename of a delete-pending file is refused");
+    }
+
+    if (h != INVALID_HANDLE_VALUE) {
+        st = ZwClose((uint64_t)h);
+        TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_SUCCESS,
+                       "NtClose of the last handle succeeds");
+    }
+
+    struct vfs_stat vst;
+    TEST_ASSERT(vfs_stat(path, &vst) != 0,
+                "NT file is gone after the last handle closes");
+    TEST_ASSERT_EQ((uint64_t)(uint32_t)ob_file_delete_pending(path), 0u,
+                   "NT pending path cleared after the unlink");
+    vfs_unlink(path);
+}
+
+/* Rename then FileDispositionInformation(TRUE) through the same handle: the
+ * handle's canonical path is stale, so the path-keyed pending registry cannot
+ * represent the request. It must fail closed instead of silently dropping the
+ * delete; the renamed file survives. */
+static void test_nt_disposition_after_rename(void)
+{
+    char path[] = "C:\\Impossible\\test_nt_ren_stale.tmp";
+    char newpath[] = "C:\\Impossible\\test_nt_ren_stale2.tmp";
+    const char *newname = "test_nt_ren_stale2.tmp";
+    UNICODE_STRING us;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    NTSTATUS st;
+    FILE_RENAME_INFORMATION ri;
+    FILE_DISPOSITION_INFORMATION di;
+    uint32_t nn, k;
+
+    vfs_unlink(path);
+    vfs_unlink(newpath);
+    TEST_ASSERT_EQ((uint64_t)(uint32_t)vfs_create(path, VFS_FILE), 0u,
+                   "create rename+disposition test file");
+    vfs_test_oa(path, &us, &oa);
+
+    st = ssdt_dispatch(SSDT_NtCreateFile, (uint64_t)&h,
+                       (uint64_t)GENERIC_WRITE, (uint64_t)&oa,
+                       (uint64_t)&iosb, (uint64_t)FILE_OPEN, 0);
+    TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_SUCCESS,
+                   "open rename+disposition test file");
+    TEST_ASSERT(h != INVALID_HANDLE_VALUE, "rename test handle is valid");
+
+    memset(&ri, 0, sizeof(ri));
+    nn = (uint32_t)strlen(newname);
+    ri.FileNameLength = nn * 2;
+    for (k = 0; k < nn; k++)
+        ri.FileName[k] = (uint16_t)(uint8_t)newname[k];
+    st = ssdt_dispatch(SSDT_NtSetInformationFile, (uint64_t)h,
+                       (uint64_t)&iosb, (uint64_t)&ri,
+                       (uint64_t)(20 + nn * 2),
+                       (uint64_t)FileRenameInformation, 0);
+    TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_SUCCESS,
+                   "rename through an open handle succeeds");
+
+    di.DeleteFile = 1;
+    st = ssdt_dispatch(SSDT_NtSetInformationFile, (uint64_t)h,
+                       (uint64_t)&iosb, (uint64_t)&di,
+                       (uint64_t)sizeof(di),
+                       (uint64_t)FileDispositionInformation, 0);
+    TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_ACCESS_DENIED,
+                   "disposition after rename fails closed");
+
+    if (h != INVALID_HANDLE_VALUE)
+        (void)ZwClose((uint64_t)h);
+
+    struct vfs_stat vst;
+    TEST_ASSERT(vfs_stat(path, &vst) != 0,
+                "old name is gone after the rename");
+    TEST_ASSERT_EQ((uint64_t)(uint32_t)vfs_stat(newpath, &vst), 0u,
+                   "renamed file survives (delete was not silently dropped)");
+    TEST_ASSERT_EQ((uint64_t)(uint32_t)ob_file_delete_pending(newpath), 0u,
+                   "denied disposition left no pending marker");
+    vfs_unlink(newpath);
+}
+
+/* FAT32 NT delete-on-close: the OB path registry (not the VFS node state)
+ * carries the pending marker across FAT32's directory-cache rebuilds. */
+static void test_nt_delete_pending_fat32(void)
+{
+    char path[] = "X:\\Boot\\nt_delclose_unit.tmp";
+    UNICODE_STRING us;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
+    HANDLE h = INVALID_HANDLE_VALUE;
+    HANDLE h2 = INVALID_HANDLE_VALUE;
+    NTSTATUS st;
+    uint64_t delopt = (uint64_t)((uint32_t)FILE_DELETE_ON_CLOSE << 16);
+
+    if (!vfs_is_mounted('X')) {
+        TEST_SKIP("X: (FAT32 BlackBox) not mounted on this platform");
+        return;
+    }
+
+    vfs_unlink(path);
+    TEST_ASSERT_EQ((uint64_t)(uint32_t)vfs_create(path, VFS_FILE), 0u,
+                   "FAT32 create NT delete-on-close file");
+    vfs_test_oa(path, &us, &oa);
+
+    st = ssdt_dispatch(SSDT_NtCreateFile, (uint64_t)&h,
+                       (uint64_t)GENERIC_WRITE, (uint64_t)&oa,
+                       (uint64_t)&iosb, (uint64_t)FILE_OPEN, delopt);
+    TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_SUCCESS,
+                   "FAT32 NtCreateFile(FILE_DELETE_ON_CLOSE) succeeds");
+    TEST_ASSERT(h != INVALID_HANDLE_VALUE,
+                "FAT32 delete-on-close handle is valid");
+
+    st = ssdt_dispatch(SSDT_NtCreateFile, (uint64_t)&h2,
+                       (uint64_t)GENERIC_READ, (uint64_t)&oa,
+                       (uint64_t)&iosb, (uint64_t)FILE_OPEN, 0);
+    TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_DELETE_PENDING,
+                   "FAT32 second open returns STATUS_DELETE_PENDING");
+
+    if (h != INVALID_HANDLE_VALUE) {
+        st = ZwClose((uint64_t)h);
+        TEST_ASSERT_EQ((uint32_t)st, (uint32_t)STATUS_SUCCESS,
+                       "FAT32 NtClose of the last handle succeeds");
+    }
+
+    struct vfs_stat vst;
+    TEST_ASSERT(vfs_stat(path, &vst) != 0,
+                "FAT32 file is gone after the last handle closes");
+    TEST_ASSERT_EQ((uint64_t)(uint32_t)ob_file_delete_pending(path), 0u,
+                   "FAT32 pending path cleared after the unlink");
+    vfs_unlink(path);
+}
+
 /* Registration */
 void test_register_vfs(void)
 {
@@ -315,6 +590,14 @@ void test_register_vfs(void)
         test_vfs_rename_legacy_no_flag_ixfs, TEST_CAT_FS);
     test_suite_register_cat("VFS: rename REPLACE_EXISTING flag bit",
         test_vfs_rename_replace_flag_bit, TEST_CAT_FS);
+    test_suite_register_cat("VFS: delete-on-close defers unlink (IXFS)",
+        test_vfs_delete_on_close_ixfs, TEST_CAT_FS);
+    test_suite_register_cat("NT: delete-pending status + last-close unlink",
+        test_nt_delete_pending_status, TEST_CAT_FS);
+    test_suite_register_cat("NT: disposition after rename fails closed",
+        test_nt_disposition_after_rename, TEST_CAT_FS);
+    test_suite_register_cat("NT: delete-on-close path registry (FAT32)",
+        test_nt_delete_pending_fat32, TEST_CAT_FS);
 }
 
 #endif /* KERNEL_TESTS */

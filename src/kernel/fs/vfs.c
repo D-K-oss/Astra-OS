@@ -220,9 +220,18 @@ static struct vfs_node *walk_path(struct vfs_node *root, const char *path)
                 if (!current->ops || !current->ops->finddir)
                     return (struct vfs_node *)0;
 
-                current = current->ops->finddir(current, component);
-                if (!current)
-                    return (struct vfs_node *)0;
+                {
+                    struct vfs_node *next =
+                        current->ops->finddir(current, component);
+                    if (!next)
+                        return (struct vfs_node *)0;
+                    /* Record the containing directory. vfs_close() needs it
+                     * to unlink a file on its last delete-on-close handle, and
+                     * FAT32/IXFS finddir do not populate parent themselves. */
+                    if (next != current)
+                        next->parent = current;
+                    current = next;
+                }
 
                 ci = 0;
                 overlong = 0;
@@ -551,8 +560,11 @@ struct vfs_node *vfs_open(const char *path, uint32_t flags)
     if (node->type & VFS_FILE)
         vfs_break_oplock(node, flags);
 
-    /* Delete-on-close check: reject new openers on marked nodes */
-    if (node->delete_on_close && !(flags & VFS_O_DELETE_ON_CLOSE))
+    /* Delete-on-close check: a node marked DeletePending rejects EVERY new
+     * opener, including one that repeats DELETE_ON_CLOSE. The name stays
+     * reserved for the existing handles until the last close completes the
+     * deferred unlink (NT STATUS_DELETE_PENDING semantics). */
+    if (node->delete_on_close)
         return (struct vfs_node *)0;  /* STATUS_DELETE_PENDING */
 
     /* Share-mode check: only for files, not directories */
@@ -560,10 +572,6 @@ struct vfs_node *vfs_open(const char *path, uint32_t flags)
         if (vfs_check_sharing(node, flags, share) != 0)
             return (struct vfs_node *)0;
     }
-
-    /* Mark for delete-on-close */
-    if (flags & VFS_O_DELETE_ON_CLOSE)
-        node->delete_on_close = 1;
 
     /* Track this open handle. Capture the exact slot index so failure
      * paths below clear the slot they created -- by-access remove can
@@ -597,6 +605,12 @@ struct vfs_node *vfs_open(const char *path, uint32_t flags)
         }
         node->size = 0;
     }
+
+    /* Mark for delete-on-close only after every failure-prone step above
+     * succeeded. Marking earlier would leave the node DeletePending with no
+     * handle to close, blocking all future opens of the file forever. */
+    if (flags & VFS_O_DELETE_ON_CLOSE)
+        node->delete_on_close = 1;
 
     node->ref_count++;
     return node;
