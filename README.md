@@ -10,7 +10,7 @@
 
 <img width="1600" height="960" alt="desktop-preview" src="https://github.com/user-attachments/assets/690eaae6-e1f5-4056-a8eb-a9e0f10c713a" />
 
-**Website:** [d-k-oss.github.io/Astra-OS(working on it)](working_on_it) · **Documentation:** [d-k-oss.github.io/Astra-OS/docs](https://d-k-oss.github.io/Astra-OS/docs/), generated from [`docs/`](docs/index.md) · **Design system:** [`docs/design/`](docs/design/index.md) · **Live design mockup:** [d-k-oss.github.io/Astra-OS/design](https://d-k-oss.github.io/Astra-OS/design/)
+**Website:** [d-k-oss.github.io/Astra-OS]((https://d-k-oss.github.io/Astra-OS/)) · **Documentation:** [d-k-oss.github.io/Astra-OS/docs](https://d-k-oss.github.io/Astra-OS/docs/), generated from [`docs/`](docs/index.md) · **Design system:** [`docs/design/`](docs/design/index.md) · **Live design mockup:** [d-k-oss.github.io/Astra-OS/design](https://d-k-oss.github.io/Astra-OS/design/)
 
 ## Contents
 
