@@ -2,13 +2,15 @@
 
 <br>
 
-<img src="resources/brand/astra-os-logo.png" alt="Astra-OS" width="420">
+<img width="420" height="420" alt="astra-os-logo" src="https://github.com/user-attachments/assets/002fac25-429f-43d5-a3df-5044747b4081" />
 
 <br>
 
 <p><strong>A 64-bit operating system built from scratch for modern x86-64 hardware.</strong><br>UEFI boot, an SMP kernel, a frosted-glass compositing desktop, and a native Win32 API. No Linux kernel, no borrowed foundations.</p>
 
-**Website:** [d-k-oss.github.io/Astra-OS](https://d-k-oss.github.io/Astra-OS/) · **Documentation:** [d-k-oss.github.io/Astra-OS/docs](https://d-k-oss.github.io/Astra-OS/docs/), generated from [`docs/`](docs/index.md) · **Design system:** [`docs/design/`](docs/design/index.md) · **Live design mockup:** [d-k-oss.github.io/Astra-OS/design](https://d-k-oss.github.io/Astra-OS/design/)
+<img width="1600" height="960" alt="desktop-preview" src="https://github.com/user-attachments/assets/690eaae6-e1f5-4056-a8eb-a9e0f10c713a" />
+
+**Website:** [d-k-oss.github.io/Astra-OS](working_on_it) · **Documentation:** [d-k-oss.github.io/Astra-OS/docs](https://d-k-oss.github.io/Astra-OS/docs/), generated from [`docs/`](docs/index.md) · **Design system:** [`docs/design/`](docs/design/index.md) · **Live design mockup:** [d-k-oss.github.io/Astra-OS/design](https://d-k-oss.github.io/Astra-OS/design/)
 
 ## Contents
 
