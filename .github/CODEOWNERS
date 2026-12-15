@@ -1,0 +1,10 @@
+# Default owner for everything
+*                           @D-K-oss
+
+# Critical paths — require lead review
+src/boot/                   @D-K-oss
+src/kernel/memory/          @D-K-oss
+src/kernel/sched/           @D-K-oss
+linker.ld                   @D-K-oss
+Makefile                    @D-K-oss
+scripts/build.sh            @D-K-oss

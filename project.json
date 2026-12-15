@@ -1,0 +1,35 @@
+{
+  "name": "Astra-OS",
+  "tagline": "A 64-bit operating system built from scratch for modern x86-64 hardware: UEFI boot, a compositing desktop, and a native Win32 API.",
+  "owner": "D-K-oss",
+  "repo": "Astra-OS",
+  "repo_url": "https://github.com/D-K-oss/Astra-OS",
+  "site_url": "https://d-k-oss.github.io/Astra-OS",
+  "docs_url": "https://d-k-oss.github.io/Astra-OS/docs/",
+  "sdk_url": "https://d-k-oss.github.io/AstraSDK/",
+  "donate_url": "",
+  "release_date": "2028-08-08",
+  "license": "GPL-3.0-only",
+  "gtm_id": "GTM-PZDW3KS5",
+  "topics": [
+    "operating-system",
+    "os-development",
+    "kernel",
+    "x86-64",
+    "uefi-boot",
+    "bare-metal",
+    "freestanding",
+    "win32",
+    "windows-compatibility",
+    "linux-compatibility"
+  ],
+  "historical_owners": [
+    "D-K-oss"
+  ],
+  "historical_owner_files": [
+    "docs/infrastructure/repository-transfer-preflight.md",
+    "docs/infrastructure/repository-move-back-runbook.md",
+    "todo/00-infrastructure/TODO-09-repository-transfer-D-K-oss.md",
+    "scripts/site/linkcheck-allow.txt"
+  ]
+}
